@@ -7,7 +7,6 @@ import {
   Clapperboard,
   Cloud,
   Code2,
-  Compass,
   Dumbbell,
   Gamepad2,
   GraduationCap,
@@ -37,6 +36,9 @@ import {
 import type { IconGroup } from '@roamtab/shared';
 import { useAppStore } from '../store/useAppStore';
 import { useIsDark } from '../lib/useIsDark';
+
+/** 跟随 Vite base path，支持反代子路径部署 */
+const LOGO_URL = `${(import.meta.env.BASE_URL || '/').replace(/\/?$/, '/')}logo.svg`;
 
 function openSettings(section: 'open' | 'docker' | 'about') {
   window.dispatchEvent(new CustomEvent('roamtab:open-settings', { detail: { section } }));
@@ -166,18 +168,18 @@ export function SideRail() {
           left ? 'left-0' : 'right-0'
         } ${hidden ? (left ? '-translate-x-[130%]' : 'translate-x-[130%]') : 'translate-x-0'}`}
       >
-        {/* 顶部小圆标（对应 iTab 头像位），保持低对比度不抢眼 */}
+        {/* 顶部小圆标（对应 iTab 头像位）：品牌 logo，点击进「关于」 */}
         <div className="flex shrink-0 justify-center pb-10 pt-[max(1.25rem,env(safe-area-inset-top))]">
           <button
             type="button"
             title="关于 RoamTab"
             aria-label="关于 RoamTab"
             onClick={() => openSettings('about')}
-            className={`flex h-7 w-7 items-center justify-center rounded-full ring-1 transition ${iconBtn} ${
+            className={`flex h-7 w-7 items-center justify-center overflow-hidden rounded-full ring-1 transition ${iconBtn} ${
               dark ? 'bg-white/12 ring-white/20' : 'bg-white/45 ring-white/60'
             }`}
           >
-            <Compass size={15} strokeWidth={1.9} />
+            <img src={LOGO_URL} alt="" draggable={false} className="h-full w-full object-cover" />
           </button>
         </div>
 

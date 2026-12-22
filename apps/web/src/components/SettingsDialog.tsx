@@ -59,6 +59,9 @@ export type SettingsSection =
   | 'reset'
   | 'about';
 
+/** 跟随 Vite base path，支持反代子路径部署 */
+const LOGO_URL = `${(import.meta.env.BASE_URL || '/').replace(/\/?$/, '/')}logo.svg`;
+
 const NAV: Array<{ id: SettingsSection; label: string; desc: string; icon: typeof Search }> = [
   { id: 'open', label: '打开方式', desc: '图标、搜索结果的打开方式', icon: MousePointerClick },
   { id: 'search', label: '搜索栏', desc: '搜索栏样式、搜索引擎与历史', icon: Search },
@@ -1890,8 +1893,8 @@ export function SettingsDialog({ open, onClose, initialSection }: Props) {
           {section === 'about' && (
             <Card>
               <div className="flex items-center gap-4">
-                <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-400 to-blue-600 text-2xl font-semibold text-white shadow-md">
-                  R
+                <div className="h-14 w-14 shrink-0 overflow-hidden rounded-2xl shadow-md">
+                  <img src={LOGO_URL} alt="RoamTab" draggable={false} className="h-full w-full" />
                 </div>
                 <div>
                   <div className="text-base font-semibold text-slate-800">RoamTab</div>

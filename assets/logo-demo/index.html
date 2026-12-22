@@ -1,0 +1,479 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>RoamTab 标识设计提案 · 侧栏头像 / Favicon</title>
+<style>
+  :root {
+    --ink: #16203a;
+    --ink-2: #5a6684;
+    --line: rgba(24, 42, 82, .10);
+    --card: #ffffff;
+    --page: #f5f7fc;
+    --blue: #2f7cf6;
+    --logo-ink: #2f7cf6;
+    --shadow: 0 10px 34px rgba(28, 52, 105, .08);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    color: var(--ink);
+    background: var(--page);
+    -webkit-font-smoothing: antialiased;
+    transition: background .25s, color .25s;
+  }
+  body[data-bg="dark"] {
+    --ink: #eef3ff;
+    --ink-2: #9aa9c8;
+    --line: rgba(255,255,255,.11);
+    --card: #18233c;
+    --page: #0d1526;
+    --logo-ink: #ffffff;
+    --shadow: 0 10px 34px rgba(0,0,0,.28);
+  }
+  body[data-bg="wallpaper"] {
+    --ink: #172345;
+    --ink-2: #5d6c90;
+    --line: rgba(24,42,82,.10);
+    --card: rgba(255,255,255,.86);
+    --logo-ink: #2f7cf6;
+  }
+  body[data-bg="wallpaper"]::before {
+    content: "";
+    position: fixed; inset: -10%; z-index: -1;
+    background:
+      radial-gradient(38% 42% at 18% 22%, #a8d3ff 0%, transparent 70%),
+      radial-gradient(34% 40% at 82% 18%, #d9c6ff 0%, transparent 72%),
+      radial-gradient(46% 48% at 72% 88%, #a6efe4 0%, transparent 70%),
+      linear-gradient(135deg, #eef5ff, #f7f0ff 55%, #eafaf6);
+    filter: blur(30px);
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 34px 30px 70px; }
+
+  /* ---------- header ---------- */
+  .eyebrow { font-size: 12px; letter-spacing: .18em; color: var(--blue); font-weight: 700; text-transform: uppercase; }
+  h1 { margin: 10px 0 8px; font-size: 30px; letter-spacing: -.02em; }
+  .lead { margin: 0; color: var(--ink-2); font-size: 14px; line-height: 1.75; }
+  .lead b { color: var(--ink); font-weight: 600; }
+  .lead code { background: rgba(127,145,190,.14); padding: 2px 6px; border-radius: 5px; font-size: 12px; }
+
+  .toolbar {
+    margin-top: 24px; padding: 12px 14px; display: flex; flex-wrap: wrap; gap: 18px;
+    align-items: center; background: var(--card); border: 1px solid var(--line);
+    border-radius: 16px; box-shadow: var(--shadow);
+  }
+  .ctl { display: flex; align-items: center; gap: 8px; }
+  .ctl > span { font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+  .seg { display: inline-flex; background: rgba(127,145,190,.12); border-radius: 9px; padding: 3px; gap: 2px; }
+  .seg button {
+    border: 0; background: transparent; color: var(--ink-2); cursor: pointer;
+    font: inherit; font-size: 12px; padding: 6px 11px; border-radius: 7px; white-space: nowrap;
+    transition: .18s;
+  }
+  .seg button:hover { color: var(--ink); }
+  .seg button.on { background: var(--card); color: var(--blue); font-weight: 600; box-shadow: 0 1px 4px rgba(20,40,90,.12); }
+  .spacer { flex: 1; }
+  .ghost-btn {
+    border: 1px solid var(--line); background: transparent; color: var(--ink-2); font: inherit;
+    font-size: 12px; padding: 7px 12px; border-radius: 9px; cursor: pointer;
+  }
+  .ghost-btn:hover { color: var(--blue); border-color: var(--blue); }
+
+  h2 { font-size: 17px; margin: 38px 0 6px; letter-spacing: -.01em; }
+  .sub { font-size: 12.5px; color: var(--ink-2); margin: 0 0 18px; line-height: 1.7; }
+
+  /* ---------- plan cards ---------- */
+  .plans { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+  .plan {
+    background: var(--card); border: 1px solid var(--line); border-radius: 18px;
+    padding: 18px; box-shadow: var(--shadow); cursor: pointer;
+    transition: transform .2s, border-color .2s, box-shadow .2s;
+    position: relative; text-align: left; font: inherit; color: inherit;
+  }
+  .plan:hover { transform: translateY(-3px); }
+  .plan.on { border-color: var(--blue); box-shadow: 0 0 0 2px rgba(47,124,246,.18), var(--shadow); }
+  .plan.on::after {
+    content: "预览中"; position: absolute; top: 14px; right: 14px;
+    background: var(--blue); color: #fff; font-size: 10px; font-weight: 700;
+    padding: 3px 8px; border-radius: 20px;
+  }
+  .plan-visual {
+    height: 138px; display: grid; place-items: center; border-radius: 13px;
+    background: linear-gradient(145deg, rgba(127,160,225,.09), rgba(127,160,225,.03));
+    overflow: hidden;
+  }
+  body[data-bg="dark"] .plan-visual { background: rgba(255,255,255,.045); }
+  .plan-visual .art { width: 96px; height: 96px; }
+  .plan-id { font-size: 11px; font-weight: 700; letter-spacing: .12em; color: var(--blue); margin-top: 15px; }
+  .plan-name { font-size: 16px; font-weight: 650; margin: 4px 0 6px; }
+  .plan-desc { font-size: 12.5px; line-height: 1.7; color: var(--ink-2); min-height: 64px; }
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+  .tag { font-size: 10.5px; color: var(--ink-2); border: 1px solid var(--line); padding: 3px 8px; border-radius: 6px; }
+  .swatches { display: flex; gap: 5px; margin-top: 14px; }
+  .sw { width: 20px; height: 20px; border-radius: 6px; border: 1px solid rgba(0,0,0,.06); }
+
+  /* ---------- showroom ---------- */
+  .showroom { display: grid; grid-template-columns: 250px 1fr; gap: 16px; }
+  .panel {
+    background: var(--card); border: 1px solid var(--line); border-radius: 18px;
+    padding: 18px; box-shadow: var(--shadow);
+  }
+  .panel-title { font-size: 12px; font-weight: 700; color: var(--ink-2); letter-spacing: .06em; margin-bottom: 14px; }
+
+  /* fake sidebar */
+  .sidebar-stage {
+    height: 330px; border-radius: 12px; overflow: hidden; position: relative;
+    background: linear-gradient(120deg, #cfe1ff, #e9dcff 55%, #c9f2ea);
+  }
+  body[data-bg="dark"] .sidebar-stage { background: linear-gradient(120deg, #1b2b4d, #3a2b57 60%, #173c47); }
+  .fake-rail {
+    position: absolute; left: 0; top: 0; bottom: 0; width: 72px;
+    display: flex; flex-direction: column; align-items: center;
+    background: rgba(255,255,255,.36); backdrop-filter: blur(14px); border-radius: 0 10px 10px 0;
+  }
+  body[data-bg="dark"] .fake-rail { background: rgba(15,23,42,.42); }
+  .avatar {
+    margin: 22px 0 30px; width: 28px; height: 28px; border-radius: 50%; overflow: hidden;
+    display: grid; place-items: center;
+    box-shadow: 0 0 0 1px rgba(255,255,255,.6);
+  }
+  body[data-bg="dark"] .avatar { box-shadow: 0 0 0 1px rgba(255,255,255,.2); }
+  .avatar .art { width: 100%; height: 100%; }
+  .rail-item {
+    width: 100%; height: 52px; display: grid; place-items: center; color: #4c5b78;
+  }
+  body[data-bg="dark"] .rail-item { color: rgba(255,255,255,.8); }
+  .rail-item.active { background: rgba(255,255,255,.30); }
+  body[data-bg="dark"] .rail-item.active { background: rgba(255,255,255,.14); }
+  .stage-note { position: absolute; left: 86px; top: 26px; font-size: 11px; color: rgba(35,55,95,.55); line-height: 1.7; }
+
+  /* fake browser */
+  .browser { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--page); }
+  .browser-bar { display: flex; align-items: flex-end; gap: 6px; padding: 9px 10px 0; background: rgba(127,145,190,.10); }
+  .dots { display: flex; gap: 5px; padding: 0 8px 10px 2px; align-items: center; }
+  .dots i { width: 8px; height: 8px; border-radius: 50%; background: rgba(127,145,190,.45); }
+  .tab {
+    display: flex; align-items: center; gap: 8px; background: var(--card); color: var(--ink);
+    font-size: 11.5px; padding: 8px 14px 8px 10px; border-radius: 9px 9px 0 0; min-width: 250px;
+  }
+  .tab .art { width: 16px; height: 16px; flex: none; }
+  .tab .x { margin-left: auto; color: var(--ink-2); }
+  .browser-url { padding: 10px 14px; font-size: 11px; color: var(--ink-2); display: flex; align-items: center; gap: 8px; }
+  .browser-url .art { width: 14px; height: 14px; }
+  .url-pill { background: rgba(127,145,190,.12); border-radius: 20px; padding: 5px 14px; flex: 1; }
+  .browser-page { height: 96px; padding: 18px; background: var(--card); display: flex; align-items: center; gap: 18px; }
+  .browser-page .title { font-size: 20px; font-weight: 650; letter-spacing: -.02em; }
+  .browser-page .desc { font-size: 11.5px; color: var(--ink-2); margin-top: 5px; }
+
+  .ladder { display: flex; align-items: flex-end; gap: 22px; margin-top: 20px; flex-wrap: wrap; }
+  .ladder-item { display: flex; flex-direction: column; align-items: center; gap: 9px; width: 74px; }
+  .ladder-box { height: 128px; display: flex; align-items: flex-end; justify-content: center; }
+  .ladder-label { font-size: 11px; font-weight: 650; }
+  .ladder-use { font-size: 10px; color: var(--ink-2); }
+
+  /* ---------- matrix ---------- */
+  .matrix { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; box-shadow: var(--shadow); }
+  .matrix th, .matrix td { padding: 14px 18px; border-bottom: 1px solid var(--line); text-align: center; }
+  .matrix tr:last-child td { border-bottom: 0; }
+  .matrix th { font-size: 11.5px; color: var(--ink-2); font-weight: 600; background: rgba(127,145,190,.06); }
+  .matrix th:first-child, .matrix td:first-child { text-align: left; font-size: 12.5px; font-weight: 600; min-width: 165px; }
+  .matrix td .art { display: inline-block; vertical-align: middle; }
+  .xrow { display: inline-flex; align-items: center; justify-content: center; gap: 18px; }
+  .x3 { display: inline-flex; align-items: center; gap: 6px; padding-left: 16px; border-left: 1px dashed var(--line); }
+  .x3 em { font-size: 10px; color: var(--ink-2); font-style: normal; }
+  .hint { font-size: 11.5px; color: var(--ink-2); margin-top: 12px; line-height: 1.8; }
+
+  /* ---------- delivery ---------- */
+  .delivery { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 22px; box-shadow: var(--shadow); }
+  .delivery ol { margin: 0; padding-left: 20px; font-size: 13px; line-height: 2.1; color: var(--ink-2); }
+  .delivery code, .hint code { background: rgba(127,145,190,.14); padding: 2px 6px; border-radius: 5px; font-size: 11.5px; color: var(--ink); }
+  .delivery b { color: var(--ink); }
+  .choice {
+    margin-top: 20px; padding: 14px 18px; border-radius: 12px;
+    background: rgba(47,124,246,.08); border: 1px solid rgba(47,124,246,.22);
+    font-size: 13px; line-height: 1.7;
+  }
+  .choice b { color: var(--blue); }
+  footer { margin-top: 34px; font-size: 11px; color: var(--ink-2); text-align: center; }
+
+  .art { display: block; }
+  .art svg { width: 100%; height: 100%; display: block; }
+  .clip-round { border-radius: 50%; overflow: hidden; }
+  .clip-square { border-radius: 22%; overflow: hidden; }
+
+  @media (max-width: 900px) {
+    .plans { grid-template-columns: repeat(2, 1fr); }
+    .showroom { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 560px) {
+    .wrap { padding: 24px 16px 50px; }
+    .plans { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body data-bg="wallpaper">
+<div class="wrap">
+
+  <div class="eyebrow">RoamTab · Identity Proposal</div>
+  <h1>软件标识设计方案</h1>
+  <p class="lead">
+    用途：<b>侧栏顶部头像（28px 圆形）</b> 与 <b>浏览器 favicon（16 / 32 / 64px）</b>。<br />
+    现有侧栏是 iTab 风格清透磨砂、主题色 <code>#2f7cf6</code>，因此四个方案都按「小尺寸仍可辨识、深浅底都不糊」设计。
+    点击卡片切换方案，上方控件可实时切换配色、线稿和小尺寸效果。
+  </p>
+
+  <div class="toolbar">
+    <div class="ctl"><span>图形版本</span><div class="seg" data-group="mode">
+      <button data-v="solid" class="on">实色底</button><button data-v="line">线稿</button><button data-v="mark">极简（16px）</button>
+    </div></div>
+    <div class="ctl"><span>背景</span><div class="seg" data-group="bg">
+      <button data-v="wallpaper" class="on">壁纸</button><button data-v="light">浅色</button><button data-v="dark">深色</button>
+    </div></div>
+    <div class="ctl"><span>外框</span><div class="seg" data-group="shape">
+      <button data-v="round" class="on">圆形</button><button data-v="square">圆角方</button>
+    </div></div>
+    <div class="spacer"></div>
+    <button class="ghost-btn" id="download">下载当前 SVG</button>
+  </div>
+
+  <h2>01 · 四个方向</h2>
+  <p class="sub">同一套几何语言（64 网格、圆角、2–6px 粗笔画），区别在「讲哪个故事」：轨道漫游 / 多网路由 / 图标网格 / 罗盘导航。</p>
+  <div class="plans" id="plans"></div>
+
+  <h2>02 · 实景模拟</h2>
+  <p class="sub">把当前方案放进真实使用场景：iTab 侧栏头像、浏览器标签页、以及落地时会出现的各个尺寸。</p>
+  <div class="showroom">
+    <div class="panel">
+      <div class="panel-title">侧栏头像 · 28px 圆形</div>
+      <div class="sidebar-stage">
+        <div class="fake-rail">
+          <div class="avatar" id="avatar"></div>
+          <div class="rail-item active"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 10.5 12 3l9 7.5V21H3z"/></svg></div>
+          <div class="rail-item"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m8 8-5 4 5 4m8-8 5 4-5 4"/></svg></div>
+          <div class="rail-item"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/></svg></div>
+          <div class="rail-item"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16v11H4zM8 4h8"/></svg></div>
+          <div class="rail-item"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></svg></div>
+        </div>
+        <div class="stage-note">iTab 风格磨砂侧栏<br />顶部小圆标 = 关于入口</div>
+      </div>
+      <div class="hint">侧栏头像只有 <b>28px</b> 且带白色细环，细节过多会糊成一团；线稿版适合直接叠在磨砂上，实色版适合做独立头像。</div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">浏览器标签 / 尺寸阶梯</div>
+      <div class="browser">
+        <div class="browser-bar">
+          <div class="dots"><i></i><i></i><i></i></div>
+          <div class="tab"><span class="art" id="fav16"></span><span>RoamTab · 网络漫游，一页归位</span><span class="x">×</span></div>
+        </div>
+        <div class="browser-url"><span class="art" id="fav14"></span><span class="url-pill">roamtab.local / 新标签页</span></div>
+        <div class="browser-page">
+          <span class="art" id="fav48" style="width:48px;height:48px"></span>
+          <div><div class="title">RoamTab</div><div class="desc">网络漫游，一页归位 · 关于 / 快捷入口</div></div>
+        </div>
+      </div>
+      <div class="ladder" id="ladder"></div>
+    </div>
+  </div>
+
+  <h2>03 · 小尺寸可读性对照</h2>
+  <p class="sub">favicon 最常出现在 16px，这一步是选型的关键：看谁在 16px 下还能一眼认出轮廓。</p>
+  <table class="matrix"><thead><tr><th>方案</th><th>16px · favicon（附 ×3 放大）</th><th>24px · 书签栏</th><th>32px · 快捷方式</th><th>48px · 关于页</th></tr></thead><tbody id="matrix"></tbody></table>
+  <div class="hint" id="matrixHint"></div>
+
+  <h2>04 · 选定后的落地清单</h2>
+  <div class="delivery">
+    <ol>
+      <li>把选定方案的 <code>svg/*.svg</code> 复制为 <code>apps/web/public/logo.svg</code>，另导出 <code>favicon.ico</code>（16/32/48 多尺寸）、<code>favicon-32.png</code>、<code>apple-touch-icon.png</code>（180px）。</li>
+      <li><code>apps/web/index.html</code> 增加 <code>&lt;link rel="icon" type="image/svg+xml" href="/logo.svg"&gt;</code> 与 ico / apple-touch-icon 回退；<code>theme-color</code> 可按浅深色分别声明。</li>
+      <li><code>apps/web/src/components/SideRail.tsx</code> 顶部小圆标把 <code>&lt;Compass size={15} /&gt;</code> 换成 <code>&lt;img src="/logo.svg" /&gt;</code>，保留 <code>h-7 w-7 rounded-full ring-1</code> 与「关于 RoamTab」点击行为。</li>
+      <li>设置中心「关于」分区复用品：大尺寸 logo + 版本号；深色主题下若用线稿版，需给 <code>--logo-ink</code> 做深浅适配。</li>
+      <li>重新执行 <code>vite build</code> / <code>tsup</code> 并验证 <code>/favicon.ico</code>、<code>/logo.svg</code> 返回 200；本轮先不动以上任何代码。</li>
+    </ol>
+    <div class="choice" id="choice"></div>
+  </div>
+
+  <footer>方案与 Demo 仅供评审 · 所有图形为纯矢量 SVG，可无损缩放与改色 · 2026-12-22</footer>
+</div>
+
+<script>
+/* ---------- 方案元数据 ---------- */
+const PLANS = [
+  { id: 'A', file: 'A-orbit-tab.svg', name: '环游标签', en: 'Orbit Tab',
+    desc: '圆环是漫游轨迹，中心横条是一页标签，右上卫星点代表「到达」。最贴产品名 Roam + Tab。',
+    tags: ['漫游轨迹', '标签页', '主推'],
+    colors: ['#4c9dff', '#2f5ce8', '#ffffff'] },
+  { id: 'B', file: 'B-route.svg', name: '折线路由', en: 'Route',
+    desc: '一条折线从起点通向目标节点，呼应多网地址按局域网 → 外网 → 组网自动选路的逻辑。',
+    tags: ['多网选路', '路径', '工程感'],
+    colors: ['#3d8bff', '#6a58ee', '#ffffff'] },
+  { id: 'C', file: 'C-grid-mesh.svg', name: '网格节点', en: 'Grid Mesh',
+    desc: '2×2 图标网格中一枚节点被「漫游」出来，直接对应图标墙与本地数据自持的网格结构。',
+    tags: ['图标网格', '节点', '秩序感'],
+    colors: ['#3b8dff', '#22bfd0', '#ffffff'] },
+  { id: 'D', file: 'D-compass.svg', name: '罗盘指针', en: 'Compass',
+    desc: '沿用当前侧栏 Compass 的导航语义，改为实色几何菱形指针，是改动最小、语义最连续的一版。',
+    tags: ['导航', '延续现有', '稳妥'],
+    colors: ['#2549b8', '#2f7cf6', '#ffffff'] },
+];
+
+/* ---------- SVG 生成：solid / line / mark ---------- */
+function svgOf(plan, mode, uid) {
+  const s = uid ? '-' + uid : '';
+  const defs = {
+    A: '<linearGradient id="gA' + s + '" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4c9dff"/><stop offset="1" stop-color="#2f5ce8"/></linearGradient>',
+    B: '<linearGradient id="gB' + s + '" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3d8bff"/><stop offset="1" stop-color="#6a58ee"/></linearGradient>',
+    C: '<linearGradient id="gC' + s + '" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3b8dff"/><stop offset="1" stop-color="#22bfd0"/></linearGradient>',
+    D: '<linearGradient id="gD' + s + '" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2549b8"/><stop offset="1" stop-color="#2f7cf6"/></linearGradient>',
+  }[plan.id];
+  const back = '<rect x="2" y="2" width="60" height="60" rx="17" fill="url(#g' + plan.id + s + ')"/>';
+  const ink = 'var(--logo-ink)';
+  const W = '#ffffff';
+
+  const shape = {
+    A: {
+      solid: '<circle cx="30.5" cy="33.5" r="15" fill="none" stroke="' + W + '" stroke-width="5"/><rect x="23" y="30" width="15" height="7" rx="3.5" fill="' + W + '"/><circle cx="47" cy="17" r="7.5" fill="' + W + '"/><circle cx="47" cy="17" r="3" fill="#3b7cf0"/>',
+      line:  '<circle cx="30.5" cy="33.5" r="16" fill="none" stroke="' + ink + '" stroke-width="5"/><rect x="22" y="30" width="17" height="7" rx="3.5" fill="' + ink + '"/><circle cx="47" cy="16" r="7.5" fill="' + ink + '"/>',
+      mark:  '<circle cx="30" cy="34" r="15" fill="none" stroke="' + ink + '" stroke-width="7"/><circle cx="47" cy="16" r="8" fill="' + ink + '"/>',
+    },
+    B: {
+      solid: '<path d="M17 44 H27 L37 29 H46" fill="none" stroke="' + W + '" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="17" cy="44" r="5.5" fill="' + W + '"/><circle cx="47" cy="20" r="8" fill="' + W + '"/><circle cx="47" cy="20" r="3.4" fill="#5b6ef0"/>',
+      line:  '<path d="M17 44 H27 L37 29 H46" fill="none" stroke="' + ink + '" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="17" cy="44" r="5.5" fill="' + ink + '"/><circle cx="47" cy="20" r="8" fill="none" stroke="' + ink + '" stroke-width="4"/>',
+      mark:  '<path d="M16 45 H27 L38 27 H47" fill="none" stroke="' + ink + '" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><circle cx="47" cy="20" r="7" fill="' + ink + '"/>',
+    },
+    C: {
+      solid: '<path d="M24 24 L42 24" fill="none" stroke="' + W + '" stroke-width="2.6" stroke-linecap="round" opacity="0.55"/><rect x="14" y="14" width="15" height="15" rx="4.5" fill="' + W + '"/><rect x="14" y="35" width="15" height="15" rx="4.5" fill="' + W + '"/><rect x="35" y="35" width="15" height="15" rx="4.5" fill="' + W + '"/><circle cx="42.5" cy="21.5" r="7.5" fill="' + W + '"/><circle cx="42.5" cy="21.5" r="3.2" fill="#2c9fd8"/>',
+      line:  '<rect x="14" y="14" width="15" height="15" rx="4.5" fill="' + ink + '"/><rect x="14" y="35" width="15" height="15" rx="4.5" fill="' + ink + '"/><rect x="35" y="35" width="15" height="15" rx="4.5" fill="' + ink + '"/><circle cx="42.5" cy="21.5" r="7" fill="none" stroke="' + ink + '" stroke-width="4"/>',
+      mark:  '<rect x="13" y="13" width="16" height="16" rx="4" fill="' + ink + '"/><rect x="13" y="35" width="16" height="16" rx="4" fill="' + ink + '"/><rect x="35" y="35" width="16" height="16" rx="4" fill="' + ink + '"/><circle cx="43" cy="21" r="8" fill="' + ink + '"/>',
+    },
+    D: {
+      solid: '<circle cx="32" cy="32" r="20" fill="none" stroke="' + W + '" stroke-width="3.5" opacity="0.9"/><path d="M32 17 L38 32 L32 30 L26 32 Z" fill="' + W + '"/><path d="M32 47 L26 32 L32 34 L38 32 Z" fill="' + W + '" opacity="0.55"/><circle cx="32" cy="32" r="3.2" fill="' + W + '"/>',
+      line:  '<circle cx="32" cy="32" r="20" fill="none" stroke="' + ink + '" stroke-width="3.5"/><path d="M32 17 L38 32 L32 30 L26 32 Z" fill="' + ink + '"/><path d="M32 47 L26 32 L32 34 L38 32 Z" fill="' + ink + '" opacity="0.45"/>',
+      mark:  '<path d="M32 11 L41 32 L32 27 L23 32 Z" fill="' + ink + '"/><path d="M32 53 L23 32 L32 37 L41 32 Z" fill="' + ink + '" opacity="0.45"/>',
+    },
+  }[plan.id][mode];
+
+  const body = (mode === 'solid' ? back : '') + shape;
+  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">' +
+    (mode === 'solid' ? '<defs>' + defs + '</defs>' : '') + body + '</svg>';
+}
+
+const state = { plan: 'A', mode: 'solid', bg: 'wallpaper', shape: 'round' };
+let seq = 0;
+function art(plan, mode, cls) {
+  return '<span class="art ' + (cls || '') + '" data-art>' + svgOf(plan, mode, 'i' + (++seq)) + '</span>';
+}
+function setArt(el, plan, mode) {
+  el.innerHTML = svgOf(plan, mode, 'i' + (++seq));
+}
+function clipClass() { return state.shape === 'round' ? 'clip-round' : 'clip-square'; }
+function current() { return PLANS.find(p => p.id === state.plan); }
+
+/* ---------- 渲染 ---------- */
+function renderPlans() {
+  document.getElementById('plans').innerHTML = PLANS.map(p => {
+    const sw = p.colors.map(c => '<span class="sw" style="background:' + c + '"></span>').join('');
+    return '<button class="plan ' + (p.id === state.plan ? 'on' : '') + '" data-plan="' + p.id + '">' +
+      '<div class="plan-visual"><span class="art ' + clipClass() + '" style="width:96px;height:96px">' + svgOf(p, state.mode, 'card' + p.id) + '</span></div>' +
+      '<div class="plan-id">' + p.id + ' · ' + p.en.toUpperCase() + '</div>' +
+      '<div class="plan-name">' + p.name + '</div>' +
+      '<div class="plan-desc">' + p.desc + '</div>' +
+      '<div class="tags">' + p.tags.map(t => '<span class="tag">' + t + '</span>').join('') + '</div>' +
+      '<div class="swatches">' + sw + '<span style="margin-left:auto;font-size:10px;color:var(--ink-2);align-self:center">64×64 SVG</span></div>' +
+      '</button>';
+  }).join('');
+  document.querySelectorAll('[data-plan]').forEach(el => el.addEventListener('click', () => {
+    state.plan = el.dataset.plan; renderAll();
+  }));
+}
+
+function renderShowroom() {
+  const p = current(), m = state.mode, clip = clipClass();
+  const avatar = document.getElementById('avatar');
+  avatar.className = 'avatar ' + clip;
+  setArt(avatar, p, m);
+  ['fav16', 'fav14', 'fav48'].forEach(id => {
+    const el = document.getElementById(id);
+    el.className = 'art ' + clip;
+    el.style.borderRadius = state.shape === 'round' ? '50%' : '22%';
+    setArt(el, p, m);
+  });
+  const sizes = [
+    [16, 'favicon.ico'], [24, '书签栏'], [28, '侧栏头像'], [32, 'favicon-32'],
+    [48, '关于页'], [64, 'SVG 原生'], [128, '桌面图标'],
+  ];
+  document.getElementById('ladder').innerHTML = sizes.map(([n, use]) =>
+    '<div class="ladder-item"><div class="ladder-box"><span class="art ' + clip + '" style="width:' + n + 'px;height:' + n + 'px">' +
+    svgOf(p, m, 'lad' + n) + '</span></div><div class="ladder-label">' + n + 'px</div><div class="ladder-use">' + use + '</div></div>'
+  ).join('');
+}
+
+function renderMatrix() {
+  const m = state.mode, clip = clipClass();
+  // 16px 一列强制使用极简版，模拟真实 favicon 的取舍
+  document.getElementById('matrix').innerHTML = PLANS.map(p => {
+    const cells = [[16, 'mark'], [24, m], [32, m], [48, m]].map(([n, mm]) => {
+      const one = '<span class="art ' + clip + '" style="width:' + n + 'px;height:' + n + 'px;display:inline-block">' +
+        svgOf(p, mm, 'mx' + p.id + n) + '</span>';
+      if (n !== 16) return '<td>' + one + '</td>';
+      const big = '<span class="x3"><em>×3</em><span class="art ' + clip + '" style="width:48px;height:48px;display:inline-block">' +
+        svgOf(p, 'mark', 'mxb' + p.id) + '</span></span>';
+      return '<td><div class="xrow">' + one + big + '</div></td>';
+    }).join('');
+    return '<tr' + (p.id === state.plan ? ' style="background:rgba(47,124,246,.05)"' : '') + '><td>' + p.id + ' · ' + p.name + '</td>' + cells + '</tr>';
+  }).join('');
+  document.getElementById('matrixHint').innerHTML =
+    '当前图形版本：<code>' + ({ solid: '实色底', line: '线稿', mark: '极简' }[m]) + '</code>；' +
+    '16px 一列统一使用各方案的<b>极简版</b>（去掉细线与内芯），这是 favicon 落地的推荐做法。' +
+    '顶部切换「极简（16px）」可把所有实景模拟一并切到该版本。';
+}
+
+function renderChoice() {
+  const p = current();
+  document.getElementById('choice').innerHTML =
+    '当前预览：<b>' + p.id + ' · ' + p.name + '（' + p.en + '）</b> · ' +
+    ({ solid: '实色底', line: '线稿', mark: '极简' }[state.mode]) + ' · ' +
+    ({ wallpaper: '壁纸背景', light: '浅色背景', dark: '深色背景' }[state.bg]) + ' · ' +
+    (state.shape === 'round' ? '圆形外框' : '圆角方外框') +
+    '<br />看中哪个直接回复方案编号（也可指定「A 的线稿版」「B 换圆形」等），我再落地到侧栏与 favicon。';
+}
+
+function renderAll() {
+  document.body.dataset.bg = state.bg;
+  document.querySelectorAll('.seg').forEach(seg => {
+    seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === state[seg.dataset.group]));
+  });
+  renderPlans(); renderShowroom(); renderMatrix(); renderChoice();
+}
+
+document.querySelectorAll('.seg').forEach(seg => {
+  seg.querySelectorAll('button').forEach(btn => btn.addEventListener('click', () => {
+    state[seg.dataset.group] = btn.dataset.v; renderAll();
+  }));
+});
+
+// 支持 ?plan=B&mode=line&bg=dark&shape=square 直接打开某个评审组合
+const q = new URLSearchParams(location.search);
+const VALID = { mode: ['solid', 'line', 'mark'], bg: ['wallpaper', 'light', 'dark'], shape: ['round', 'square'] };
+if (q.get('plan') && PLANS.some(p => p.id === q.get('plan').toUpperCase())) state.plan = q.get('plan').toUpperCase();
+Object.keys(VALID).forEach(k => { if (VALID[k].includes(q.get(k))) state[k] = q.get(k); });
+
+document.getElementById('download').addEventListener('click', () => {
+  const p = current();
+  let svg = svgOf(p, state.mode, 'dl');
+  // 下载文件用固定色，避免 var(--logo-ink) 在外部打开时失效
+  svg = svg.replaceAll('var(--logo-ink)', state.bg === 'dark' ? '#ffffff' : '#2f7cf6');
+  const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = p.file.replace('.svg', '-' + state.mode + '.svg');
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+
+renderAll();
+</script>
+</body>
+</html>
