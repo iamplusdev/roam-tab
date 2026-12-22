@@ -8,7 +8,7 @@ import { SyncService } from '../services/sync-service.js';
 import { HttpError } from '../http-error.js';
 import {
   DEFAULT_SETTINGS,
-  isNetworkScope,
+  normalizeNetworkScope,
   mergeSettings,
   normalizeLegacySettingsPatch,
   type Node,
@@ -333,7 +333,7 @@ export async function registerApi(app: FastifyInstance, opts: ApiOptions) {
       name: body.name?.trim() || discovery.name,
       type: 'link',
       url: body.url.trim(),
-      network: isNetworkScope(body.network) ? body.network : undefined,
+      network: normalizeNetworkScope(body.network, body.url.trim()),
       groupId: typeof body.groupId === 'string' && body.groupId.trim() ? body.groupId.trim() : undefined,
       iconRef: `docker:${id}`,
       iconType,

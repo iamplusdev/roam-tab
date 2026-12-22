@@ -12,7 +12,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { DEFAULT_GROUP_ID, type IconGroup } from '@roamtab/shared';
+import { DEFAULT_GROUP_ID, detectNetworkScope, type IconGroup } from '@roamtab/shared';
 import { useAppStore } from '../store/useAppStore';
 import { Modal } from './Modal';
 import { BuiltinIcon } from './BuiltinIcon';
@@ -169,7 +169,7 @@ export function AddIconDialog({ open, onClose, onCustom }: Props) {
       name: site.name,
       type: 'link',
       url: site.url,
-      network: 'public',
+      network: detectNetworkScope(site.url),
       iconType: 'builtin',
       iconName: site.brand,
       groupId: effectiveTargetGroupId,

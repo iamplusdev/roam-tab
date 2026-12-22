@@ -1,16 +1,23 @@
-import { Globe, Wifi, Network } from 'lucide-react';
+import { Globe, Globe2, Wifi, Network } from 'lucide-react';
 import { detectNetworkScope, type NetworkScope } from '@roamtab/shared';
 
 export const NETWORK_META: Record<
   NetworkScope,
   { label: string; desc: string; placeholder: string; protocol: string; icon: typeof Globe }
 > = {
-  public: {
-    label: '外网',
-    desc: '公网可访问的域名或 HTTPS 地址；未写协议时自动补全 https://',
-    placeholder: 'https://example.com 或 nas.example.com:8096',
+  public4: {
+    label: '外网V4',
+    desc: 'IPv4 公网地址或仅解析 IPv4 的域名；未写协议时自动补全 https://',
+    placeholder: 'https://v4.example.com 或 1.2.3.4:8096',
     protocol: 'https://',
     icon: Globe,
+  },
+  public6: {
+    label: '外网V6',
+    desc: 'IPv6 公网地址（需用 [ ] 包裹）或仅解析 IPv6 的域名；自动补全 https://',
+    placeholder: '[240e:3b7:...:1]:8096 或 v6.example.com',
+    protocol: 'https://',
+    icon: Globe2,
   },
   lan: {
     label: '局域网',
@@ -28,7 +35,7 @@ export const NETWORK_META: Record<
   },
 };
 
-const SCOPE_ORDER: NetworkScope[] = ['public', 'lan', 'mesh'];
+export const SCOPE_ORDER: NetworkScope[] = ['public4', 'public6', 'lan', 'mesh'];
 
 interface Props {
   scope: NetworkScope;
@@ -42,7 +49,7 @@ interface Props {
   onSuggestScope?: (scope: NetworkScope) => void;
 }
 
-/** 访问地址录入：外网 / 局域网 / 组网三类范围与自动协议补全提示 */
+/** 访问地址录入：外网V4 / 外网V6 / 局域网 / 组网四类范围与自动协议补全提示 */
 export function AddressScopeField({
   scope,
   onScopeChange,
@@ -54,12 +61,12 @@ export function AddressScopeField({
 }: Props) {
   const meta = NETWORK_META[scope];
   const detected = detectNetworkScope(url);
-  const suggest = url.trim() && detected !== scope && detected !== 'public' ? detected : null;
+  const suggest = url.trim() && detected !== scope ? detected : null;
 
   return (
     <div className="mb-4">
       <div className="mb-1.5 text-[13px] font-medium text-slate-600">访问地址</div>
-      <div className="grid grid-cols-3 gap-2" role="group" aria-label="地址网络范围">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="group" aria-label="地址网络范围">
         {SCOPE_ORDER.map((id) => {
           const item = NETWORK_META[id];
           const Icon = item.icon;
@@ -73,7 +80,7 @@ export function AddressScopeField({
               title={`${item.label}地址${hasValue ? '（已填写）' : ''}`}
               onClick={() => onScopeChange(id)}
               style={active ? { backgroundColor: 'var(--accent-soft, #eef4ff)' } : undefined}
-              className={`relative flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border px-2 py-2.5 text-[13px] transition active:scale-[0.98] ${
+              className={`relative flex min-h-[42px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-2 py-2.5 text-[13px] transition active:scale-[0.98] ${
                 active
                   ? 'border-accent font-semibold text-accent shadow-[0_1px_2px_rgba(15,23,42,0.04)]'
                   : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50'

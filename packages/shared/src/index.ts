@@ -12,8 +12,10 @@ export interface HLC {
 
 export type NodeType = 'link' | 'folder';
 export type IconType = 'favicon' | 'builtin' | 'upload';
-/** 链接地址的网络范围：外网 / 局域网 / 组网（Tailscale、ZeroTier 等） */
-export type NetworkScope = 'public' | 'lan' | 'mesh';
+/** 链接地址的网络范围：外网IPv4 / 外网IPv6 / 局域网 / 组网（Tailscale、ZeroTier 等） */
+export type NetworkScope = 'public4' | 'public6' | 'lan' | 'mesh';
+/** 旧版通用的“外网”范围：仅用于兼容历史数据与旧客户端，读取时按地址归类为 public4 / public6 */
+export type LegacyNetworkScope = 'public';
 
 /** 按网络范围保存的多地址表（每个范围最多一个地址） */
 export type NodeUrls = Partial<Record<NetworkScope, string>>;
@@ -39,7 +41,7 @@ export interface Node {
   url?: string;
   /** 地址网络范围（仅作为录入提示与分类，不限制实际访问） */
   network?: NetworkScope;
-  /** 同一图标的多范围地址：外网 / 局域网 / 组网，可分别打开或复制 */
+  /** 同一图标的多范围地址：外网IPv4 / 外网IPv6 / 局域网 / 组网，可分别打开或复制 */
   urls?: NodeUrls;
   iconType?: IconType;
   iconUrl?: string;
@@ -515,25 +517,67 @@ export function mergeSettings(current: Settings, rawPatch: SettingsPatch): Setti
   return next;
 }
 
-export const NETWORK_SCOPES: NetworkScope[] = ['public', 'lan', 'mesh'];
+export const NETWORK_SCOPES: NetworkScope[] = ['public4', 'public6', 'lan', 'mesh'];
 
+const KNOWN_SCOPES = new Set<string>(NETWORK_SCOPES);
+
+/** 判断是否为当前版本支持的网络范围（不含已废弃的旧版 'public'） */
 export function isNetworkScope(v: unknown): v is NetworkScope {
-  return v === 'public' || v === 'lan' || v === 'mesh';
+  return typeof v === 'string' && KNOWN_SCOPES.has(v);
+}
+
+/** 提取主机名（去掉 IPv6 字面量的方括号），解析失败返回空串 */
+function hostnameOf(url: string): string {
+  const text = url.trim();
+  if (!text) return '';
+  try {
+    return new URL(/^[a-zA-Z][a-zA-Z\d+.-]*:\/\//.test(text) ? text : `http://${text}`)
+      .hostname.toLowerCase()
+      .replace(/^\[|\]$/g, '');
+  } catch {
+    return '';
+  }
+}
+
+/** 是否 IPv6 字面量主机（去掉方括号后仍含冒号） */
+function isIpv6Host(host: string): boolean {
+  return host.includes(':');
+}
+
+/** 外网地址归属：IPv6 字面量归外网V6，其余（IPv4 / 域名）归外网V4 */
+export function publicScopeOfUrl(url: string): 'public4' | 'public6' {
+  return isIpv6Host(hostnameOf(url)) ? 'public6' : 'public4';
+}
+
+/**
+ * 归一化网络范围：
+ * - 新范围（public4 / public6 / lan / mesh）原样返回；
+ * - 旧版通用外网 'public' 按地址归为 public4 / public6（无地址时归 public4）；
+ * - 其他值返回 undefined。
+ */
+export function normalizeNetworkScope(v: unknown, url?: string): NetworkScope | undefined {
+  if (isNetworkScope(v)) return v;
+  if (v === 'public') return url ? publicScopeOfUrl(url) : 'public4';
+  return undefined;
 }
 
 /**
  * 规范化链接地址：
- * - 缺少协议时按网络范围补全（外网默认 https://，局域网/组网默认 http://）
+ * - 缺少协议时按网络范围补全（外网V4 / 外网V6 默认 https://，局域网 / 组网默认 http://）
  * - 仅接受 http/https，校验失败返回 null
  */
-export function normalizeLinkUrl(raw: string, scope: NetworkScope = 'public'): string | null {
+export function normalizeLinkUrl(
+  raw: string,
+  scope: NetworkScope | LegacyNetworkScope = 'public4',
+): string | null {
   let text = raw.trim();
   if (!text) return null;
+  const privateScope = scope === 'lan' || scope === 'mesh';
   if (text.startsWith('//')) {
-    text = `${scope === 'public' ? 'https:' : 'http:'}${text}`;
+    text = `${privateScope ? 'http:' : 'https:'}${text}`;
   } else if (!/^[a-zA-Z][a-zA-Z\d+.-]*:\/\//.test(text)) {
-    // 没有 "scheme://" 前缀时按范围补全（nas.local:5000 这类 host:port 也能正确识别）
-    text = `${scope === 'public' ? 'https://' : 'http://'}${text}`;
+    // 没有 "scheme://" 前缀时按范围补全（nas.local:5000、[240e::1]:8096 这类 host:port 也能正确识别）
+    text = `${privateScope ? 'http://' : 'https://'}${text}`;
   }
   try {
     const u = new URL(text);
@@ -550,15 +594,8 @@ export function normalizeLinkUrl(raw: string, scope: NetworkScope = 'public'): s
 
 /** 根据主机名推断网络范围（用于编辑旧数据时的默认归类） */
 export function detectNetworkScope(url: string): NetworkScope {
-  const text = url.trim();
-  if (!text) return 'public';
-  let host = '';
-  try {
-    host = new URL(/^[a-zA-Z][a-zA-Z\d+.-]*:\/\//.test(text) ? text : `http://${text}`).hostname.toLowerCase();
-  } catch {
-    return 'public';
-  }
-  host = host.replace(/^\[|\]$/g, '');
+  const host = hostnameOf(url);
+  if (!host) return 'public4';
   if (host === 'localhost' || host.endsWith('.local') || host.endsWith('.lan') || host.endsWith('.home')) return 'lan';
   // Tailscale MagicDNS 或 CGNAT 100.64.0.0/10
   if (host.endsWith('.ts.net') || host.endsWith('.tailscale.net')) return 'mesh';
@@ -566,16 +603,19 @@ export function detectNetworkScope(url: string): NetworkScope {
   if (v4) {
     const [a, b] = [Number(v4[1]), Number(v4[2])];
     if (a === 100 && b >= 64 && b <= 127) return 'mesh';
-    if (a === 10 || a === 192 && b === 168 || a === 172 && b >= 16 && b <= 31 || a === 169 && b === 254) return 'lan';
-    return 'public';
+    if (a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254)) return 'lan';
+    return 'public4';
   }
-  // Tailscale IPv6 fd7a:115c:a1e0::/48；ULA / 链路本地视为内网
-  if (host.startsWith('fd7a:115c:a1e0:')) return 'mesh';
-  if (host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe80:')) return 'lan';
-  return 'public';
+  if (isIpv6Host(host)) {
+    // Tailscale IPv6 fd7a:115c:a1e0::/48；ULA / 链路本地视为内网，其余为公网 IPv6
+    if (host.startsWith('fd7a:115c:a1e0:')) return 'mesh';
+    if (host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe80:')) return 'lan';
+    return 'public6';
+  }
+  return 'public4';
 }
 
-/** 清洗多范围地址表：丢弃空值与非法地址，按各范围规则补全协议 */
+/** 清洗多范围地址表：丢弃空值与非法地址，按各范围规则补全协议；兼容旧版 public 键 */
 export function normalizeNodeUrls(input: unknown): NodeUrls | undefined {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return undefined;
   const source = input as Record<string, unknown>;
@@ -586,6 +626,15 @@ export function normalizeNodeUrls(input: unknown): NodeUrls | undefined {
     const normalized = normalizeLinkUrl(raw, scope);
     if (normalized) out[scope] = normalized;
   }
+  // 兼容旧数据：urls.public 按地址归入 public4 / public6，已有的新键优先
+  const legacy = source.public;
+  if (typeof legacy === 'string' && legacy.trim()) {
+    const normalized = normalizeLinkUrl(legacy, 'public');
+    if (normalized) {
+      const scope = publicScopeOfUrl(normalized);
+      if (!out[scope]) out[scope] = normalized;
+    }
+  }
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
@@ -593,35 +642,45 @@ export function normalizeNodeUrls(input: unknown): NodeUrls | undefined {
 export function withPrimaryUrl(
   urls: NodeUrls | undefined,
   url: string | undefined,
-  network: NetworkScope | undefined,
+  network: NetworkScope | LegacyNetworkScope | undefined,
 ): NodeUrls | undefined {
-  const next: NodeUrls = { ...(urls ?? {}) };
-  if (url) next[network ?? detectNetworkScope(url)] = url;
+  const next: NodeUrls = { ...(normalizeNodeUrls(urls) ?? {}) };
+  if (url) next[normalizeNetworkScope(network, url) ?? detectNetworkScope(url)] = url;
   return Object.keys(next).length > 0 ? next : undefined;
 }
 
-/** 解析图标可用的地址（按外网 → 局域网 → 组网排序）；主地址与同范围项冲突时以主地址为准 */
+/** 解析图标可用的地址（按外网V4 → 外网V6 → 局域网 → 组网排序）；主地址与同范围项冲突时以主地址为准 */
 export function resolveNodeAddresses(
   node: Pick<Node, 'url' | 'network' | 'urls'>,
 ): Array<{ scope: NetworkScope; url: string }> {
   const map = new Map<NetworkScope, string>();
-  for (const scope of NETWORK_SCOPES) {
-    const value = node.urls?.[scope];
-    if (typeof value === 'string' && value.trim()) map.set(scope, value.trim());
+  const rawUrls = node.urls as Partial<Record<string, unknown>> | undefined;
+  if (rawUrls) {
+    for (const scope of NETWORK_SCOPES) {
+      const value = rawUrls[scope];
+      if (typeof value === 'string' && value.trim()) map.set(scope, value.trim());
+    }
+    // 兼容旧数据：urls.public 按地址归入 public4 / public6
+    const legacy = rawUrls.public;
+    if (typeof legacy === 'string' && legacy.trim()) {
+      const url = legacy.trim();
+      const scope = publicScopeOfUrl(url);
+      if (!map.has(scope)) map.set(scope, url);
+    }
   }
   if (node.url) {
-    map.set(node.network ?? detectNetworkScope(node.url), node.url);
+    map.set(normalizeNetworkScope(node.network, node.url) ?? detectNetworkScope(node.url), node.url);
   }
   return NETWORK_SCOPES.filter((scope) => map.has(scope)).map((scope) => ({ scope, url: map.get(scope)! }));
 }
 
-/** 选择要打开的地址时的优先顺序：局域网 → 外网 → 组网 */
-export const ADDRESS_PRIORITY: NetworkScope[] = ['lan', 'public', 'mesh'];
+/** 选择要打开的地址时的优先顺序：局域网 → 外网V4 → 外网V6 → 组网 */
+export const ADDRESS_PRIORITY: NetworkScope[] = ['lan', 'public4', 'public6', 'mesh'];
 
 /**
  * 按当前网络环境挑选图标要打开的地址：
- * 1. 优先使用与当前网络环境一致的地址（例如当前在局域网就优先用局域网地址）；
- * 2. 当前环境未配置地址时，按 局域网 → 外网 → 组网 的顺序兜底。
+ * 1. 优先使用与当前网络环境一致的地址（例如当前在局域网就优先用局域网地址，当前为外网V6 就优先用外网V6地址）；
+ * 2. 当前环境未配置地址时，按 局域网 → 外网V4 → 外网V6 → 组网 的顺序兜底。
  */
 export function pickNodeAddress(
   node: Pick<Node, 'url' | 'network' | 'urls'>,
@@ -630,7 +689,7 @@ export function pickNodeAddress(
   const addresses = resolveNodeAddresses(node);
   if (addresses.length === 0) return null;
   const order: NetworkScope[] = [];
-  if (env === 'lan' || env === 'public' || env === 'mesh') order.push(env);
+  if (isNetworkScope(env)) order.push(env);
   for (const scope of ADDRESS_PRIORITY) {
     if (!order.includes(scope)) order.push(scope);
   }

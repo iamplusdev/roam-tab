@@ -15,8 +15,8 @@ export const nodes = sqliteTable('nodes', {
 
   // link 专有
   url: text('url'),
-  network: text('network', { enum: ['public', 'lan', 'mesh'] }),
-  /** 多范围地址表 JSON：{ public?: string; lan?: string; mesh?: string } */
+  network: text('network', { enum: ['public4', 'public6', 'lan', 'mesh'] }),
+  /** 多范围地址表 JSON：{ public4?: string; public6?: string; lan?: string; mesh?: string }（兼容历史 public 键） */
   urlsJson: text('urls_json'),
   iconType: text('icon_type', { enum: ['favicon', 'builtin', 'upload'] }),
   iconUrl: text('icon_url'),

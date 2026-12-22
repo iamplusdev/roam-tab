@@ -3,6 +3,7 @@ import { ChevronRight, Compass, Image as ImageIcon, X } from 'lucide-react';
 import {
   NETWORK_SCOPES,
   normalizeLinkUrl,
+  normalizeNetworkScope,
   detectNetworkScope,
   resolveNodeAddresses,
   type Node,
@@ -28,14 +29,14 @@ const INPUT =
   'mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-[15px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-accent focus:ring-4 focus:ring-accent-ring sm:text-sm';
 const LABEL = 'mb-3 block text-[13px] font-medium text-slate-600';
 
-const EMPTY_URLS: Record<NetworkScope, string> = { public: '', lan: '', mesh: '' };
+const EMPTY_URLS: Record<NetworkScope, string> = { public4: '', public6: '', lan: '', mesh: '' };
 
 export function NodeDialog({ open, node, onClose, onBrowse }: Props) {
   const { addNode, editNode, error, clearError } = useAppStore();
   const activeGroupId = useAppStore((s) => s.activeGroupId);
   const [name, setName] = useState('');
   const [urls, setUrls] = useState<Record<NetworkScope, string>>(EMPTY_URLS);
-  const [scope, setScope] = useState<NetworkScope>('public');
+  const [scope, setScope] = useState<NetworkScope>('public4');
   const [type, setType] = useState<Node['type']>('link');
   const [iconType, setIconType] = useState<IconType>('builtin');
   const [iconName, setIconName] = useState('');
@@ -55,7 +56,11 @@ export function NodeDialog({ open, node, onClose, onBrowse }: Props) {
       for (const item of resolveNodeAddresses(node)) initial[item.scope] = item.url;
     }
     setUrls(initial);
-    setScope(node?.network ?? detectNetworkScope(node?.url ?? ''));
+    setScope(
+      node
+        ? normalizeNetworkScope(node.network, node.url ?? '') ?? detectNetworkScope(node.url ?? '')
+        : 'public4',
+    );
     setType(node?.type ?? 'link');
     setIconType(node?.iconType ?? 'builtin');
     setIconName(node?.iconName ?? '');
@@ -67,7 +72,8 @@ export function NodeDialog({ open, node, onClose, onBrowse }: Props) {
   const url = urls[scope];
   const filledCount = NETWORK_SCOPES.filter((s) => urls[s].trim()).length;
   const filledMap: Partial<Record<NetworkScope, boolean>> = {
-    public: Boolean(urls.public.trim()),
+    public4: Boolean(urls.public4.trim()),
+    public6: Boolean(urls.public6.trim()),
     lan: Boolean(urls.lan.trim()),
     mesh: Boolean(urls.mesh.trim()),
   };
@@ -100,7 +106,7 @@ export function NodeDialog({ open, node, onClose, onBrowse }: Props) {
           setScope(s);
           setUrlInvalid(true);
           setFormError(
-            `${NETWORK_META[s].label}地址无效，请输入例如 https://example.com 或 192.168.1.10:8096`,
+            `${NETWORK_META[s].label}地址无效，请输入例如 https://example.com、[240e:...]:8096 或 192.168.1.10:8096`,
           );
           return;
         }
@@ -158,7 +164,7 @@ export function NodeDialog({ open, node, onClose, onBrowse }: Props) {
             </h2>
             {type === 'link' && (
               <p className="mt-1 text-xs leading-relaxed text-slate-400">
-                可同时配置外网、局域网、组网地址，右键图标分别打开或复制
+                可同时配置外网V4、外网V6、局域网、组网地址，右键图标分别打开或复制
               </p>
             )}
           </div>
@@ -254,7 +260,7 @@ export function NodeDialog({ open, node, onClose, onBrowse }: Props) {
 
             {filledCount > 1 && (
               <p className="-mt-1.5 mb-3 rounded-xl bg-slate-50 px-3 py-2 text-[11px] leading-relaxed text-slate-400">
-                已配置 {filledCount} 个地址；右键图标可在「打开 / 复制链接」中选择公网、局域网、组网地址。
+                已配置 {filledCount} 个地址；右键图标可在「打开 / 复制链接」中选择外网V4、外网V6、局域网、组网地址。
               </p>
             )}
 

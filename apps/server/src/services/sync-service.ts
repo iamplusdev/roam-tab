@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import type {
   Node, Tombstone, FolderOrder, ConflictLog, SyncSnapshot, SyncMeta,
 } from '@roamtab/shared';
-import { mergeSnapshot, normalizeNodeUrls } from '@roamtab/shared';
+import { mergeSnapshot, normalizeNetworkScope, normalizeNodeUrls } from '@roamtab/shared';
 import type { DB } from '../db/index.js';
 import { nodes, tombstones, folderOrders, conflictLog, syncState, settings, opQueue } from '../db/schema.js';
 import { HlcGenerator } from '../hlc.js';
@@ -85,10 +85,13 @@ export class SyncService {
     this.db.transaction((tx) => {
       tx.delete(nodes).run();
       for (const n of snapshot.nodes) {
+        // 兼容旧版快照：network / urls 中的 'public' 统一归一化为 public4 / public6
+        const network = normalizeNetworkScope(n.network, n.url) ?? null;
+        const urls = normalizeNodeUrls(n.urls);
         tx.insert(nodes).values({
           id: n.id, type: n.type, parentId: n.parentId, orderIndex: n.orderIndex, name: n.name,
           groupId: n.groupId ?? null,
-          url: n.url, network: n.network ?? null, urlsJson: n.urls ? JSON.stringify(n.urls) : null, iconType: n.iconType, iconUrl: n.iconUrl, iconName: n.iconName,
+          url: n.url, network, urlsJson: urls ? JSON.stringify(urls) : null, iconType: n.iconType, iconUrl: n.iconUrl, iconName: n.iconName,
           iconRef: n.iconRef, isExpanded: n.isExpanded, hlcP: n.hlc.p, hlcC: n.hlc.c, hlcId: n.hlc.id,
           createdAt: n.createdAt, deleted: n.deleted ?? false, deletedAt: n.deletedAt ?? null,
         }).run();
@@ -313,7 +316,7 @@ function rowToNode(row: typeof nodes.$inferSelect): Node {
   return {
     id: row.id, type: row.type, parentId: row.parentId ?? null, orderIndex: row.orderIndex, name: row.name,
     groupId: row.groupId ?? undefined,
-    url: row.url ?? undefined, network: row.network ?? undefined,
+    url: row.url ?? undefined, network: normalizeNetworkScope(row.network, row.url ?? undefined),
     urls: (() => {
       if (!row.urlsJson) return undefined;
       try {

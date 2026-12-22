@@ -1,9 +1,9 @@
 import { useEffect } from 'react';
 import { create } from 'zustand';
-import { isNetworkScope, resolveNodeAddresses, type NetworkScope, type Node } from '@roamtab/shared';
+import { normalizeNetworkScope, resolveNodeAddresses, type NetworkScope, type Node } from '@roamtab/shared';
 import { useAppStore } from '../store/useAppStore';
 
-/** 当前网络环境：局域网 / 外网 / 组网 / 离线 */
+/** 当前网络环境：局域网 / 外网V4 / 外网V6 / 组网 / 离线 */
 export type NetworkEnv = NetworkScope | 'offline';
 
 const OVERRIDE_KEY = 'roamtab:network-env';
@@ -27,7 +27,8 @@ interface NetworkEnvState {
 function readOverride(): NetworkScope | null {
   try {
     const raw = window.localStorage.getItem(OVERRIDE_KEY);
-    return isNetworkScope(raw) ? raw : null;
+    // 兼容旧版存下的 'public'：归为外网V4
+    return normalizeNetworkScope(raw) ?? null;
   } catch {
     return null;
   }
@@ -54,7 +55,7 @@ export const useNetworkEnvStore = create<NetworkEnvState>((set) => ({
 
 /** 当前生效的网络环境（手动指定优先于自动识别） */
 export function useNetworkEnv(): NetworkEnv {
-  return useNetworkEnvStore((s) => s.override ?? s.detected ?? 'public');
+  return useNetworkEnvStore((s) => s.override ?? s.detected ?? 'public4');
 }
 
 /** 收集节点里某个网络范围的所有可探测源（去重） */
@@ -122,14 +123,16 @@ let lastAt = 0;
 let runSeq = 0;
 
 /**
- * 分析当前网络环境：并发探测图标配置的局域网 / 组网地址，单个地址超时 1.5s。
- * 判定顺序：离线 → 任一局域网地址可达（局域网）→ 任一组网地址可达（组网）→ 外网。
+ * 分析当前网络环境：并发探测图标配置的局域网 / 组网 / 外网V6 地址，单个地址超时 1.5s。
+ * 判定顺序：离线 → 任一局域网地址可达（局域网）→ 任一组网地址可达（组网）
+ * → 任一外网V6地址可达（外网V6）→ 外网V4。
  */
 export async function analyzeNetworkEnv(nodes: Node[], opts: { force?: boolean } = {}): Promise<void> {
   const online = typeof navigator === 'undefined' ? true : navigator.onLine;
   const lanOrigins = scopeOrigins(nodes, 'lan');
   const meshOrigins = scopeOrigins(nodes, 'mesh');
-  const key = `${online ? 1 : 0}|${[...lanOrigins].sort().join(',')}|${[...meshOrigins].sort().join(',')}`;
+  const public6Origins = scopeOrigins(nodes, 'public6');
+  const key = `${online ? 1 : 0}|${[...lanOrigins].sort().join(',')}|${[...meshOrigins].sort().join(',')}|${[...public6Origins].sort().join(',')}`;
   const now = Date.now();
   const state = useNetworkEnvStore.getState();
 
@@ -144,8 +147,12 @@ export async function analyzeNetworkEnv(nodes: Node[], opts: { force?: boolean }
   if (!online) {
     detected = 'offline';
   } else {
-    const [lanOk, meshOk] = await Promise.all([probeAny(lanOrigins), probeAny(meshOrigins)]);
-    detected = lanOk ? 'lan' : meshOk ? 'mesh' : 'public';
+    const [lanOk, meshOk, public6Ok] = await Promise.all([
+      probeAny(lanOrigins),
+      probeAny(meshOrigins),
+      probeAny(public6Origins),
+    ]);
+    detected = lanOk ? 'lan' : meshOk ? 'mesh' : public6Ok ? 'public6' : 'public4';
   }
 
   // 只接受最新一次分析结果，避免旧的探测覆盖新结果

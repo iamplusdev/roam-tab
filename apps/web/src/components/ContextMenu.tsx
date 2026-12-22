@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   Check,
   Globe,
+  Globe2,
   Wifi,
   Network,
   FolderMinus,
@@ -48,8 +49,18 @@ const SHEET_ROW =
   'flex min-h-[52px] w-full items-center gap-3 px-4 py-3 text-left text-[15px] text-slate-700 transition-colors focus:outline-none focus-visible:bg-slate-200/70 active:bg-slate-200/70';
 const DESKTOP_MENU_W = 184;
 
-const SCOPE_LABEL: Record<NetworkScope, string> = { public: '外网', lan: '局域网', mesh: '组网' };
-const SCOPE_ICON: Record<NetworkScope, typeof Globe> = { public: Globe, lan: Wifi, mesh: Network };
+const SCOPE_LABEL: Record<NetworkScope, string> = {
+  public4: '外网V4',
+  public6: '外网V6',
+  lan: '局域网',
+  mesh: '组网',
+};
+const SCOPE_ICON: Record<NetworkScope, typeof Globe> = {
+  public4: Globe,
+  public6: Globe2,
+  lan: Wifi,
+  mesh: Network,
+};
 
 function fallbackCopy(text: string) {
   const ta = document.createElement('textarea');

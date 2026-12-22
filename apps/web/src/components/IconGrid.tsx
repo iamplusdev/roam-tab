@@ -329,7 +329,7 @@ export function IconGrid() {
       toggleFolderSolo(node.id);
       return;
     }
-    // 按当前网络环境与图标配置的地址挑选：局域网 → 外网 → 组网
+    // 按当前网络环境与图标配置的地址挑选：优先当前网络，兜底 局域网 → 外网V4 → 外网V6 → 组网
     const picked = pickNodeAddress(node, networkEnv);
     if (!picked) return;
     openLinkUrl(picked.url);

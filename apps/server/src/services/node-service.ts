@@ -5,7 +5,7 @@ import { nodes, tombstones, folderOrders, opQueue } from '../db/schema.js';
 import { HlcGenerator } from '../hlc.js';
 import { HttpError } from '../http-error.js';
 import {
-  isNetworkScope,
+  normalizeNetworkScope,
   normalizeNodeUrls,
   withPrimaryUrl,
   NETWORK_SCOPES,
@@ -40,7 +40,7 @@ function rowToNode(row: typeof nodes.$inferSelect): Node {
     name: row.name,
     groupId: row.groupId ?? undefined,
     url: row.url ?? undefined,
-    network: (row.network as NetworkScope | null) ?? undefined,
+    network: normalizeNetworkScope(row.network, row.url ?? undefined),
     urls: parseUrls(row.urlsJson ?? null),
     iconType: row.iconType ?? undefined,
     iconUrl: row.iconUrl ?? undefined,
@@ -113,8 +113,12 @@ export class NodeService {
 
     let network: NetworkScope | undefined;
     if (input.network !== undefined && input.network !== null) {
-      if (!isNetworkScope(input.network)) throw new HttpError(400, 'network 必须为 public / lan / mesh');
-      network = input.network;
+      const normalized = normalizeNetworkScope(
+        input.network,
+        typeof input.url === 'string' ? input.url : undefined,
+      );
+      if (!normalized) throw new HttpError(400, 'network 必须为 public4 / public6 / lan / mesh');
+      network = normalized;
     }
 
     // 多范围地址：urls 决定主地址（优先使用与 network 同范围的地址，否则取第一个已配置范围）
@@ -216,8 +220,15 @@ export class NodeService {
     const networkPatch = (patch as { network?: unknown }).network;
     if (networkPatch !== undefined) {
       if (networkPatch === null) network = undefined;
-      else if (isNetworkScope(networkPatch)) network = networkPatch;
-      else throw new HttpError(400, 'network 必须为 public / lan / mesh');
+      else {
+        const patchUrl =
+          typeof (patch as { url?: unknown }).url === 'string'
+            ? (patch as { url: string }).url
+            : existing.url;
+        const normalized = normalizeNetworkScope(networkPatch, patchUrl);
+        if (!normalized) throw new HttpError(400, 'network 必须为 public4 / public6 / lan / mesh');
+        network = normalized;
+      }
     }
 
     let urls = existing.urls;
@@ -661,7 +672,7 @@ export class NodeService {
       if (typeof raw.name !== 'string' || !raw.name.trim()) continue;
       const rawGroupId = (raw as { groupId?: unknown }).groupId;
       const restoredUrl = typeof raw.url === 'string' && raw.url.trim() ? raw.url : undefined;
-      const restoredNetwork = isNetworkScope(raw.network) ? raw.network : undefined;
+      const restoredNetwork = normalizeNetworkScope(raw.network, restoredUrl);
       valid.set(raw.id, {
         ...raw,
         name: raw.name.trim(),

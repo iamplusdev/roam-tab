@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Globe, Wifi, WifiOff, Network, RotateCw } from 'lucide-react';
+import { Check, Globe, Globe2, Wifi, WifiOff, Network, RotateCw } from 'lucide-react';
 import type { NetworkScope } from '@roamtab/shared';
 import { useNetworkEnvStore, type NetworkEnv } from '../lib/network-env';
 
@@ -8,7 +8,8 @@ const ENV_META: Record<
   { label: string; hint: string; Icon: typeof Globe; dot: string }
 > = {
   lan: { label: '局域网', hint: '已连上内网，优先打开图标的局域网地址', Icon: Wifi, dot: 'bg-emerald-400' },
-  public: { label: '外网', hint: '未探测到内网，优先打开图标的外网地址', Icon: Globe, dot: 'bg-sky-400' },
+  public4: { label: '外网V4', hint: '未探测到内网与 IPv6 外网，优先打开图标的外网V4地址', Icon: Globe, dot: 'bg-sky-400' },
+  public6: { label: '外网V6', hint: '已探测到 IPv6 外网，优先打开图标的外网V6地址', Icon: Globe2, dot: 'bg-cyan-400' },
   mesh: { label: '组网', hint: '已探测到组网，优先打开图标的组网地址', Icon: Network, dot: 'bg-violet-400' },
   offline: { label: '离线', hint: '当前设备未联网', Icon: WifiOff, dot: 'bg-red-400' },
 };
@@ -16,7 +17,8 @@ const ENV_META: Record<
 const OPTIONS: Array<{ value: NetworkScope | null; label: string }> = [
   { value: null, label: '自动识别' },
   { value: 'lan', label: '局域网' },
-  { value: 'public', label: '外网' },
+  { value: 'public4', label: '外网V4' },
+  { value: 'public6', label: '外网V6' },
   { value: 'mesh', label: '组网' },
 ];
 
@@ -133,7 +135,7 @@ export function NetworkBadge() {
             );
           })}
           <div className="mt-1 border-t border-slate-100 px-2.5 pb-1 pt-1.5 text-[11px] leading-relaxed text-slate-400">
-            打开图标时按当前网络选地址，优先级：局域网 → 外网 → 组网
+            打开图标时按当前网络选地址，优先级：局域网 → 外网V4 → 外网V6 → 组网
           </div>
         </div>
       )}

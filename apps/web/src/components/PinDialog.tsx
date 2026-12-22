@@ -32,7 +32,7 @@ export function PinDialog({ discovery, onClose }: Props) {
   const activeGroupId = useAppStore((s) => s.activeGroupId);
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
-  const [scope, setScope] = useState<NetworkScope>('public');
+  const [scope, setScope] = useState<NetworkScope>('public4');
   const [iconType, setIconType] = useState<IconType>('builtin');
   const [iconName, setIconName] = useState('');
   const [iconUrl, setIconUrl] = useState('');
@@ -47,7 +47,7 @@ export function PinDialog({ discovery, onClose }: Props) {
     setUrlInvalid(false);
     setName(discovery.name);
     setUrl('');
-    setScope('public');
+    setScope('public4');
     setIconType('builtin');
     setIconName('');
     setIconUrl('');
