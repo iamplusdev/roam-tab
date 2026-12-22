@@ -1,0 +1,242 @@
+# RoamTab · 漫签
+
+Docker 部署的自托管起始页：聚合搜索、图标管理、文件夹拖拽、Docker 容器扫描、WebDAV 多端同步。
+
+> 当前进度：**阶段 5 完成**（阶段 1–4 功能全部落地 + 图标降级/键盘可访问性/部署文档打磨，Docker 构建已用 WSL 实测）。
+
+## 键盘操作与可访问性
+
+- 图标网格：`Enter` 打开链接（文件夹则为展开/折叠），`Space` 启动键盘拖拽，方向键选位，`Esc` 取消
+- 右键菜单：打开后自动聚焦第一项，`↑/↓` 切换、`Home/End` 跳转、`Enter` 执行、`Esc` 关闭；「打开」「复制链接」子菜单支持 `→` 进入、`←`/`Esc` 返回
+- 弹窗（添加/编辑、固定、设置）：`Esc` 关闭，`Tab` 在弹窗内循环，关闭后焦点回到触发元素
+- 搜索：`/` 聚焦搜索框，输入框内 `Tab` 切换搜索引擎，`Enter` 提交；可直接粘贴 URL 跳转
+- 图标降级：favicon / 上传图标加载失败自动回退为首字母或内置图标；favicon 留空时自动尝试站点 `/favicon.ico`
+
+
+## 已实现的 WebDAV 同步（阶段 4）
+
+- 合并正确性：HLC 记录级 LWW（整条覆盖）+ FolderOrder 结构整组采用 + 永久墓碑防复活 + 合并后一致性修复（孤儿挂根、环断开、orderIndex 规整）
+- 冲突可追溯：字段级冲突与结构冲突写入 `conflict_log`，设置页「冲突日志」标签可查
+- 同步协议：HEAD 探测 ETag → GET 拉取 → 合并 → PUT 带 If-Match；412 时重新拉取合并并重试（最多 3 次）
+- 降级：服务端无 ETag 时自动退化为"拉取比对 + 不带 If-Match 推送"，并在状态卡片提示保障较弱
+- 离线队列：节点变更写 `op_queue`（存操作），同步成功后清空；online 事件、定时轮询（30s，失败指数退避至 5min）自动触发
+- 凭据安全：密码仅后端保存于 `sync_state`，API 与导出快照均不含明文
+- 合并引擎为纯函数，17 个单测/属性测试覆盖收敛性、墓碑不复活、环修复
+
+## 已实现的容器扫描（阶段 3）
+
+- 容器发现面板位于**设置中心 → 容器发现**分区：列出运行中容器的**名称与端口**，支持重新扫描与缓存读取（侧栏「容器」按钮或 `#dock` 直达）
+- 一键固定：填访问地址后转为正式图标；按容器 ID 幂等，重复固定不会产生重复节点
+- 极简只读代理：`docker-proxy/` 默认拒绝，仅放行 `GET /containers/json`，消除 inspect 端点泄露容器环境变量的风险
+- 失败降级：代理不可达时扫描关闭并给出明确提示，不影响其它功能
+
+## 已实现的拖拽（阶段 2）
+
+- 根级图标排序（拖拽后批量 `reorder` 持久化）
+- 图标拖入文件夹：拖到文件夹图标或其展开面板上即可移入
+- 图标拖出文件夹：拖回根级图标上即可移出
+- 与另一根级图标拖拽重叠并停留约 0.55 秒 → 自动合并为新文件夹（`POST /api/nodes/group`，目标图标在前、拖入项在后，并弹出命名弹窗）
+- 文件夹内排序：每个展开文件夹是独立排序区
+- 文件夹展开/折叠（状态持久化）；删除文件夹时子节点自动移回根级
+- 键盘拖拽（dnd-kit KeyboardSensor）与拖拽激活阈值（6px，避免误触）
+
+## 地址范围：外网 / 局域网 / 组网
+
+- `Node.network` 字段（`public | lan | mesh`，迁移 `0003_node_network`），引用于 shared 的 `NetworkScope`
+- 添加/编辑图标与固定容器时可选范围：**外网**（缺协议补 `https://`）、**局域网**（`10/192.168/172.16-31/169.254`、`.local/.lan/.home` 等，补 `http://`）、**组网**（Tailscale `100.64-127` / `*.ts.net` / `fd7a:115c:a1e0:`、ZeroTier 等，补 `http://`）
+- `detectNetworkScope(url)` 按主机名推断范围，与当前选择不一致时表单给出「识别为局域网 · 切换」快捷切换
+- 搜索框直接粘贴地址时按推断范围补全协议并打开；`normalizeLinkUrl` 拒绝非 http(s) 地址
+- 多地址：同一图标可同时保存外网 / 局域网 / 组网三个地址（`Node.urls`，迁移 `0005_node_urls`，`url` 为主地址、`network` 为主地址所属范围）；编辑弹窗切换范围按钮分别编辑各自地址，已填写的范围带圆点标记
+- 右键菜单的「打开」「复制链接」为二级菜单：展开后列出公网 / 局域网 / 组网地址（未配置的范围禁用并标注），可分别打开（遵循新标签页设置）或复制（复制后显示勾选提示）
+- 合并引擎的字段级冲突检测包含 `network` 与 `urls`；后端 create/update/restore 均校验枚举值并清洗地址表
+- 工具函数：`normalizeNodeUrls`（清洗并按范围补全协议）、`withPrimaryUrl`（主地址写入地址表）、`resolveNodeAddresses`（解析可用地址，按 公网→局域网→组网 排序）
+
+## 图标分组
+
+- 侧栏「添加分组」创建新分组（弹窗可命名，默认「分组 N」），创建后自动切换到新分组；双击底部分组指示点可重命名
+- 鼠标滚轮在页面任意位置上下滚动都可在不同分组之间循环切换（弹窗/输入框内保留原生滚动）（420ms 冷却 + 累计阈值，触控板惯性不会连续翻页）；也可点击底部分组指示点切换
+- 拖动根级图标（链接或整个文件夹）时，底部分组切换条变为目标分组栏，拖到对应分组胶囊上松手即可移入该分组（文件夹会连同子项一起迁移，追加到目标分组末尾）
+- 分组切换条悬浮在底部一言上方（一言关闭时贴近底部），可在设置 → 布局 → 「显示分组切换」中关闭显示（`settings.showGroupSwitcher`，滚轮切换不受影响）
+- `settings.groups` 保存分组列表（至少一个，默认 `default`）；`Node.groupId`（迁移 `0004_node_group`）标记所属分组，缺省或未知分组回落到第一个分组
+- 新建图标 / 固定容器自动归入当前分组；合并成文件夹或移入文件夹时继承文件夹分组，删除文件夹后子项回到同一分组
+- 合并引擎的字段级冲突检测包含 `groupId`；重置设置不会清空已建分组
+
+## 视觉风格
+
+- 对齐 iTab 的明亮通透风格：天空蓝渐变 + 雪山层次壁纸（5 套预设，自定义图片失败回退）、白色磨砂搜索胶囊、无胶囊的轻量日期与底部一言、透明圆角文件夹磁贴、右侧玻璃工具栏
+- 内置品牌图标使用官方矢量图形（GitHub / Figma / Vercel / React / Gmail / CSDN / IntelliJ IDEA / Shields / LeetCode / Ant Design 等，simple-icons 内联 SVG），其余用品牌色渐变字块
+- 深色主题自动切换为深色玻璃控件；设置中心为右侧抽屉，弹窗统一 Portal 到 `body` 并使用弹窗栈
+
+## 技术栈
+
+- 前端：React 18 + Vite + TypeScript + Tailwind CSS + Zustand
+- 后端：Fastify + TypeScript + better-sqlite3 + Drizzle ORM
+- 包管理：pnpm workspace（Node ≥ 22）
+
+## 本地开发
+
+```bash
+# 安装依赖（corepack 提供 pnpm）
+corepack pnpm install
+
+# 启动前后端（前端 5173，后端 3001）
+corepack pnpm dev
+
+# 打开 http://localhost:5173
+```
+
+开发模式下 Vite 会把 `/api` 代理到后端，无需配置 CORS。
+
+## 类型检查与构建
+
+```bash
+corepack pnpm -r typecheck
+corepack pnpm --filter @roamtab/shared test   # 合并引擎单测 + 属性测试（17 项）
+corepack pnpm -r build
+```
+
+合并引擎的属性测试（fast-check）会随机生成操作序列，验证任意顺序下多端收敛、墓碑不复活、修复后树无环——这是同步正确性的主要保障，改动合并逻辑后务必运行。
+
+## 生产运行（单容器）
+
+```bash
+# 1. 构建
+corepack pnpm -r build
+
+# 2. 后端同时托管前端产物
+cd apps/server
+NODE_ENV=production \
+WEB_DIST_DIR=../web/dist \
+DB_PATH=./data/roamtab.db \
+PORT=3001 \
+node dist/index.js
+```
+
+访问 `http://localhost:3001`。SQLite 数据库位于 `apps/server/data/roamtab.db`。
+
+## Docker Compose 部署（含容器扫描）
+
+根目录 `docker-compose.yml` 同时启动应用与极简只读代理：
+
+```bash
+docker compose up -d --build
+# 访问 http://localhost:3001（生产建议只监听内网并经反代暴露）
+```
+
+代理服务 `docker-proxy/` 只读挂载 `/var/run/docker.sock`，不映射主机端口，仅放行 `GET /containers/json`；应用的 `ROAMTAB_DOCKER_PROXY_URL` 指向它。若 NAS 环境无法挂载 docker.sock，容器扫描会自动禁用，其余功能不受影响。
+
+Compose 支持两个覆盖变量：
+
+| 变量 | 默认值 | 说明 |
+| :-- | :-- | :-- |
+| `ROAMTAB_PORT` | `3001` | 宿主机监听端口 |
+| `ROAMTAB_DATA_DIR` | 命名卷 `roamtab-data` | 数据目录；默认用命名卷（SQLite WAL 在跨系统挂载上不可靠）。例如 `ROAMTAB_DATA_DIR=/volume1/docker/roamtab-data docker compose up -d` |
+
+数据备份（默认命名卷）：
+
+```bash
+# 在容器运行时从容器内拷出数据库（WAL 模式建议先停容器或用 sqlite3 .backup）
+docker compose stop roamtab
+docker run --rm -v roamtab_roamtab-data:/data -v "$PWD:/backup" alpine \
+  tar -czf /backup/roamtab-backup.tar.gz -C /data .
+docker compose start roamtab
+```
+
+也可以在「设置」里用导出功能（`GET /api/export`）导出 JSON 快照，导出文件不含 WebDAV 密码。
+
+构建提示（受限网络）：
+
+- 拉取 `node:22-slim` 慢或超时：先用镜像源拉取再打成同名标签，例如 `docker pull docker.1panel.live/library/node:22-slim && docker tag docker.1panel.live/library/node:22-slim node:22-slim`
+- `apt-get` 默认使用阿里云 Debian 镜像源；海外环境可用 `--build-arg APT_MIRROR=deb.debian.org` 覆盖（`docker compose build --build-arg APT_MIRROR=deb.debian.org`）
+- WSL 内 Docker daemon 若配置了不可达的 `HTTP_PROXY`，daemon 拉镜像会超时；请改用可用的代理地址或移除该代理配置（`/etc/systemd/system/docker.service.d/`）
+
+## 反向代理部署
+
+应用本身只监听内网端口，由反向代理终结 TLS 并对外提供访问。推荐**子域名**方式。
+
+关键环境变量：
+
+| 变量 | 默认值 | 说明 |
+| :-- | :-- | :-- |
+| `PORT` | `3001` | 监听端口 |
+| `HOST` | `0.0.0.0` | 监听地址 |
+| `DB_PATH` | `./data/roamtab.db` | SQLite 路径 |
+| `WEB_DIST_DIR` | 自动解析到 `apps/web/dist` | 前端产物目录 |
+| `ROAMTAB_BASE_PATH` | `/` | 反代子路径前缀（进阶，推荐留空用子域名） |
+| `ROAMTAB_DOCKER_PROXY_URL` | 空（扫描禁用） | 极简只读代理地址，如 `http://docker-socket-proxy:2375` |
+| `NODE_ENV` | 非 `production` 即为开发模式 | 生产设为 `production` |
+| `LOG_LEVEL` | `info` | 日志级别 |
+
+若必须用子路径（如 `/roamtab`），前端构建和后端路由需使用同一个 `ROAMTAB_BASE_PATH`，并在反代层把该前缀转发到后端。详见技术方案文档第 6.1 节。
+
+### Caddy 示例（子域名，自动 HTTPS）
+
+```caddyfile
+roamtab.example.com {
+    reverse_proxy 127.0.0.1:3001
+}
+```
+
+### Nginx 示例（子域名，由 certbot 等管证书）
+
+```nginx
+server {
+    listen 443 ssl http2;
+    server_name roamtab.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/roamtab.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/roamtab.example.com/privkey.pem;
+
+    location / {
+        proxy_pass http://127.0.0.1:3001;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+### 子路径示例（进阶，如 `https://nas.example.com/roamtab/`）
+
+1. 构建前端时设置 `ROAMTAB_BASE_PATH=/roamtab`（Vite `base` 同步），运行时环境变量保持一致；
+2. 反代把 `/roamtab/` 前缀原样转发到后端（不要剥掉前缀）；
+3. 后端已开启 `trustProxy`，真实客户端 IP 与协议由 `X-Forwarded-*` 识别。
+
+```nginx
+location /roamtab/ {
+    proxy_pass http://127.0.0.1:3001/roamtab/;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+> 访问控制：v0.2 未内置登录，公网暴露时请在反代层加 Basic Auth（Caddy `basicauth`、Nginx `auth_basic`）或仅内网/VPN 访问。
+
+## API 概览
+
+| 方法 | 路径 | 说明 |
+| :-- | :-- | :-- |
+| GET | `/api/nodes` | 节点列表 |
+| POST | `/api/nodes` | 新建节点 |
+| PATCH | `/api/nodes/:id` | 更新节点 |
+| DELETE | `/api/nodes/:id` | 软删除（写墓碑） |
+| POST | `/api/nodes/reorder` | 批量排序（阶段 2 使用） |
+| GET | `/api/scan/containers?refresh=1` | 容器扫描（不带 refresh 读缓存） |
+| POST | `/api/discoveries/:id/pin` | 固定发现项为图标（幂等） |
+| GET / PUT | `/api/settings` | 设置（WebDAV 密码脱敏，经 `webdavPassword` 单独保存） |
+| GET / POST | `/api/export` · `/api/import` | 导入导出（带 schemaVersion） |
+| POST | `/api/sync/pull` · `/api/sync/push` | 执行一次完整同步（拉取+合并+推送） |
+| GET | `/api/sync/status` | 同步状态、ETag、能力探测、冲突数、待同步操作数 |
+| GET | `/api/sync/conflicts` | 冲突日志 |
+| GET | `/api/health` | 健康检查 |
+
+## 文档
+
+- `docs/RoamTab 软件设计文档（初版 v0.1）.md`：原始设计
+- `docs/RoamTab 技术方案（v0.2 收敛版）.md`：当前执行方案
+
+## 数据说明
+
+- 首次启动自动写入 14 个示例图标，便于开箱查看；数据库非空时不重复写入。
+- 每次节点变更都会写入 `op_queue`（离线队列基础）和 HLC 时间戳，为阶段 4 的 WebDAV 同步预留。

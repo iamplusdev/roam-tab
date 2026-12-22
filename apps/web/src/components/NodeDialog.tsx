@@ -1,0 +1,323 @@
+import { useEffect, useState } from 'react';
+import { Image as ImageIcon, X } from 'lucide-react';
+import {
+  NETWORK_SCOPES,
+  normalizeLinkUrl,
+  detectNetworkScope,
+  resolveNodeAddresses,
+  type Node,
+  type IconType,
+  type NetworkScope,
+  type NodeUrls,
+} from '@roamtab/shared';
+import { useAppStore } from '../store/useAppStore';
+import type { NodeUpsert } from '../lib/api';
+import { Modal } from './Modal';
+import { BUILTIN_ICON_KEYS, BuiltinIcon } from './BuiltinIcon';
+import { AddressScopeField, NETWORK_META } from './AddressScope';
+
+interface Props {
+  open: boolean;
+  node?: Node | null;
+  onClose: () => void;
+}
+
+const INPUT =
+  'mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-[15px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-accent focus:ring-4 focus:ring-accent-ring sm:text-sm';
+const LABEL = 'mb-3 block text-[13px] font-medium text-slate-600';
+
+const EMPTY_URLS: Record<NetworkScope, string> = { public: '', lan: '', mesh: '' };
+
+export function NodeDialog({ open, node, onClose }: Props) {
+  const { addNode, editNode, error, clearError } = useAppStore();
+  const activeGroupId = useAppStore((s) => s.activeGroupId);
+  const [name, setName] = useState('');
+  const [urls, setUrls] = useState<Record<NetworkScope, string>>(EMPTY_URLS);
+  const [scope, setScope] = useState<NetworkScope>('public');
+  const [type, setType] = useState<Node['type']>('link');
+  const [iconType, setIconType] = useState<IconType>('builtin');
+  const [iconName, setIconName] = useState('');
+  const [iconUrl, setIconUrl] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [urlInvalid, setUrlInvalid] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    clearError();
+    setFormError(null);
+    setUrlInvalid(false);
+    setName(node?.name ?? '');
+    const initial: Record<NetworkScope, string> = { ...EMPTY_URLS };
+    if (node) {
+      for (const item of resolveNodeAddresses(node)) initial[item.scope] = item.url;
+    }
+    setUrls(initial);
+    setScope(node?.network ?? detectNetworkScope(node?.url ?? ''));
+    setType(node?.type ?? 'link');
+    setIconType(node?.iconType ?? 'builtin');
+    setIconName(node?.iconName ?? '');
+    setIconUrl(node?.iconUrl ?? '');
+  }, [open, node, clearError]);
+
+  if (!open) return null;
+
+  const url = urls[scope];
+  const filledCount = NETWORK_SCOPES.filter((s) => urls[s].trim()).length;
+  const filledMap: Partial<Record<NetworkScope, boolean>> = {
+    public: Boolean(urls.public.trim()),
+    lan: Boolean(urls.lan.trim()),
+    mesh: Boolean(urls.mesh.trim()),
+  };
+
+  let previewUrl: string | undefined;
+  for (const s of [scope, ...NETWORK_SCOPES]) {
+    const raw = urls[s].trim();
+    if (!raw) continue;
+    const normalized = normalizeLinkUrl(raw, s);
+    if (normalized) {
+      previewUrl = normalized;
+      break;
+    }
+  }
+  const hasPreview = Boolean(name.trim() || iconName.trim() || iconUrl.trim() || iconType === 'favicon');
+
+  const submit = async () => {
+    if (!name.trim() || saving) return;
+    let linkUrl: string | null = null;
+    let primaryScope: NetworkScope = scope;
+    let scopeUrls: NodeUrls | null = null;
+    if (type === 'link') {
+      const order: NetworkScope[] = [scope, ...NETWORK_SCOPES.filter((s) => s !== scope)];
+      const normalized: NodeUrls = {};
+      for (const s of order) {
+        const raw = urls[s].trim();
+        if (!raw) continue;
+        const next = normalizeLinkUrl(raw, s);
+        if (!next) {
+          setScope(s);
+          setUrlInvalid(true);
+          setFormError(
+            `${NETWORK_META[s].label}地址无效，请输入例如 https://example.com 或 192.168.1.10:8096`,
+          );
+          return;
+        }
+        normalized[s] = next;
+      }
+      primaryScope = normalized[scope] ? scope : NETWORK_SCOPES.find((s) => normalized[s]) ?? scope;
+      linkUrl = normalized[primaryScope] ?? null;
+      if (!linkUrl) {
+        setUrlInvalid(true);
+        setFormError('请填写访问地址，例如 https://example.com 或 192.168.1.10:8096');
+        return;
+      }
+      scopeUrls = normalized;
+    }
+    setUrlInvalid(false);
+    setFormError(null);
+    setSaving(true);
+    const payload: NodeUpsert = {
+      name: name.trim(),
+      type,
+      network: type === 'link' ? primaryScope : null,
+      urls: type === 'link' ? scopeUrls : null,
+      iconType,
+      // null 表示清空；编辑时可以把原先填过的图标名 / favicon 地址清掉
+      iconName: iconName.trim() ? iconName.trim() : null,
+      iconUrl: iconUrl.trim() ? iconUrl.trim() : null,
+      url: type === 'link' ? linkUrl : null,
+      // 新建的图标归入当前分组；编辑时不改变所属分组
+      groupId: node ? undefined : activeGroupId,
+    };
+    // 新建时不传 parentId / orderIndex：由服务端追加到根级末尾，避免固定 999 导致顺序并列
+    const ok = node ? await editNode(node.id, payload) : await addNode(payload);
+    setSaving(false);
+    if (ok) onClose();
+  };
+
+  const shownError = formError ?? error;
+
+  return (
+    <Modal open={open} onClose={onClose} labelledBy="node-dialog-title">
+      <div className="relative">
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="关闭"
+          className="absolute -right-1 -top-1 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-slate-100/80 text-slate-500 transition hover:bg-slate-200/80 hover:text-slate-700 active:scale-90"
+        >
+          <X size={18} />
+        </button>
+
+        <div className="mb-5 flex items-start justify-between gap-3 pr-9">
+          <div className="min-w-0">
+            <h2 id="node-dialog-title" className="text-[19px] font-semibold tracking-tight text-slate-900">
+              {node ? '编辑图标' : '添加图标'}
+            </h2>
+            {type === 'link' && (
+              <p className="mt-1 text-xs leading-relaxed text-slate-400">
+                可同时配置外网、局域网、组网地址，右键图标分别打开或复制
+              </p>
+            )}
+          </div>
+          {type === 'link' && (
+            <div className="flex shrink-0 flex-col items-center gap-1.5">
+              {hasPreview ? (
+                <BuiltinIcon
+                  name={name || '?'}
+                  iconName={iconName}
+                  iconType={iconType}
+                  iconUrl={iconUrl}
+                  siteUrl={previewUrl}
+                  size={44}
+                  radius={13}
+                />
+              ) : (
+                <span className="flex h-11 w-11 items-center justify-center rounded-[13px] border border-dashed border-slate-300 bg-slate-50 text-slate-300">
+                  <ImageIcon size={18} strokeWidth={1.8} />
+                </span>
+              )}
+              <span className="text-[10px] leading-none text-slate-400">预览</span>
+            </div>
+          )}
+        </div>
+
+        <label className={LABEL}>
+          类型
+          <select
+            value={type}
+            onChange={(e) => {
+              setType(e.target.value as Node['type']);
+              setFormError(null);
+              setUrlInvalid(false);
+            }}
+            className={INPUT}
+          >
+            <option value="link">链接</option>
+            <option value="folder">文件夹</option>
+          </select>
+        </label>
+
+        <label className={LABEL}>
+          名称
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            autoFocus
+            placeholder={type === 'folder' ? '例如：NAS 服务' : '例如：GitHub'}
+            className={INPUT}
+          />
+        </label>
+
+        {type === 'link' ? (
+          <>
+            <AddressScopeField
+              scope={scope}
+              filled={filledMap}
+              onScopeChange={(next) => {
+                setScope(next);
+                setUrlInvalid(false);
+                setFormError(null);
+              }}
+              onSuggestScope={(next) => {
+                setUrls((prev) =>
+                  prev[next].trim() ? prev : { ...prev, [scope]: '', [next]: prev[scope] },
+                );
+                setScope(next);
+                setUrlInvalid(false);
+                setFormError(null);
+              }}
+              url={url}
+              onUrlChange={(next) => {
+                setUrls((prev) => ({ ...prev, [scope]: next }));
+                setUrlInvalid(false);
+                setFormError(null);
+              }}
+              invalid={urlInvalid}
+            />
+
+            {filledCount > 1 && (
+              <p className="-mt-1.5 mb-3 rounded-xl bg-slate-50 px-3 py-2 text-[11px] leading-relaxed text-slate-400">
+                已配置 {filledCount} 个地址；右键图标可在「打开 / 复制链接」中选择公网、局域网、组网地址。
+              </p>
+            )}
+
+            <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="block text-[13px] font-medium text-slate-600">
+                图标来源
+                <select
+                  value={iconType}
+                  onChange={(e) => setIconType(e.target.value as IconType)}
+                  className={INPUT}
+                >
+                  <option value="builtin">内置 / 首字母</option>
+                  <option value="favicon">外部 favicon</option>
+                </select>
+              </label>
+              {iconType === 'builtin' ? (
+                <label className="block text-[13px] font-medium text-slate-600">
+                  内置图标名
+                  <input
+                    value={iconName}
+                    onChange={(e) => setIconName(e.target.value)}
+                    list="builtin-icon-options"
+                    placeholder="留空则用首字母"
+                    className={INPUT}
+                  />
+                  <datalist id="builtin-icon-options">
+                    {BUILTIN_ICON_KEYS.map((k) => (
+                      <option key={k} value={k} />
+                    ))}
+                  </datalist>
+                </label>
+              ) : (
+                <label className="block text-[13px] font-medium text-slate-600">
+                  favicon URL
+                  <input
+                    value={iconUrl}
+                    onChange={(e) => setIconUrl(e.target.value)}
+                    placeholder="留空自动用站点 favicon"
+                    className={INPUT}
+                  />
+                </label>
+              )}
+            </div>
+            {iconType === 'favicon' && (
+              <p className="-mt-1 mb-3 text-[11px] leading-relaxed text-slate-400">
+                留空时会尝试加载站点根目录的 /favicon.ico；局域网 / 组网站点需当前设备可访问，加载失败自动降级为首字母图标。
+              </p>
+            )}
+          </>
+        ) : (
+          <p className="mb-4 rounded-xl bg-slate-50 px-3.5 py-2.5 text-[12px] leading-relaxed text-slate-500">
+            文件夹可收纳链接图标：把图标拖到文件夹上即可移入。也可以把一个图标拖到另一个图标上停留片刻，直接合并成新文件夹。
+          </p>
+        )}
+
+        {shownError && (
+          <div role="alert" className="mb-3 rounded-xl bg-red-50 px-3.5 py-2.5 text-[13px] text-red-600 ring-1 ring-red-100">
+            {shownError}
+          </div>
+        )}
+
+        <div className="mt-1 flex items-center gap-2.5 border-t border-slate-100 pt-3.5">
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-11 flex-1 rounded-xl bg-slate-100 px-4 text-sm font-medium text-slate-600 transition hover:bg-slate-200/70 active:scale-[0.98] sm:h-10 sm:flex-none sm:bg-transparent sm:hover:bg-slate-100"
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            onClick={() => void submit()}
+            disabled={saving || !name.trim()}
+            className="h-11 flex-1 rounded-xl bg-accent px-5 text-sm font-medium text-white shadow-[0_8px_20px_-10px_var(--accent)] transition hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none sm:h-10 sm:flex-none"
+          >
+            {saving ? '保存中…' : '保存'}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}

@@ -1,0 +1,912 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  DndContext,
+  DragOverlay,
+  MouseSensor,
+  TouchSensor,
+  KeyboardSensor,
+  KeyboardCode,
+  useDroppable,
+  useSensor,
+  useSensors,
+  closestCenter,
+  pointerWithin,
+  rectIntersection,
+  type CollisionDetection,
+  type DragEndEvent,
+  type DragOverEvent,
+  type DragStartEvent,
+} from '@dnd-kit/core';
+import { SortableContext, rectSortingStrategy, arrayMove, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
+import { Plus } from 'lucide-react';
+import { DEFAULT_GROUP_ID, type IconGroup, type Node } from '@roamtab/shared';
+import { useAppStore } from '../store/useAppStore';
+import { SortableTile, TileContent, type TileDropState } from './SortableTile';
+import { FolderGroup } from './FolderGroup';
+import { ContextMenu } from './ContextMenu';
+import { NodeDialog } from './NodeDialog';
+import { GroupDialog } from './GroupDialog';
+import { GroupDropBar, GROUP_DROP_PREFIX } from './GroupDropBar';
+import { buildGridSlots, gridSlotAtPoint } from '../lib/grid-slots';
+import { useGridColumns } from '../lib/useGridColumns';
+import { BlankMenu } from './BlankMenu';
+import { getIconGridMetrics } from '../lib/icon-grid';
+
+interface MenuState {
+  node: Node;
+  x: number;
+  y: number;
+}
+
+const FOLDER_CONTAINER_PREFIX = 'folder:';
+const ROOT_GRID_ID = 'grid:root';
+/** 拖到另一个图标上停留多久后进入“合并为文件夹”状态 */
+const GROUP_HOLD_MS = 550;
+
+/**
+ * 碰撞检测：
+ * 1. 指针命中具体图标（Node）时优先按图标解析，保证文件夹内/跨文件夹的精确插入位置；
+ * 2. 只命中容器（根网格 / 文件夹面板 / 分组胶囊）时，把容器作为落点（空白格子或移入文件夹）；
+ * 3. 回退到矩形相交 / 中心距离（键盘拖拽没有指针坐标）。
+ */
+const collisionDetection: CollisionDetection = (args) => {
+  const pointer = pointerWithin(args);
+  if (pointer.length > 0) {
+    // 拖拽时底部出现的分组胶囊优先作为落点
+    const groupHits = pointer.filter((c) => String(c.id).startsWith(GROUP_DROP_PREFIX));
+    if (groupHits.length > 0) return groupHits;
+    const nodesHit = pointer.filter(
+      (c) =>
+        !String(c.id).startsWith(FOLDER_CONTAINER_PREFIX) &&
+        !String(c.id).startsWith('grid:') &&
+        !String(c.id).startsWith(GROUP_DROP_PREFIX),
+    );
+    if (nodesHit.length > 0) {
+      // 自己的占位不作为落点（拖回原位等同于取消）
+      const others = nodesHit.filter((c) => c.id !== args.active.id);
+      return others.length > 0 ? others : nodesHit;
+    }
+    // 容器落点：文件夹面板优先于根网格
+    const folderHits = pointer.filter((c) => String(c.id).startsWith(FOLDER_CONTAINER_PREFIX));
+    if (folderHits.length > 0) return folderHits;
+    return [pointer[0]];
+  }
+  const intersects = rectIntersection(args);
+  if (intersects.length > 0) return intersects;
+  return closestCenter(args);
+};
+
+function byOrder(a: Node, b: Node): number {
+  return a.orderIndex - b.orderIndex || a.id.localeCompare(b.id);
+}
+
+/** 为新分组生成一个不重名的默认名称（分组 2、分组 3 …） */
+function nextGroupName(groups: IconGroup[]): string {
+  const names = new Set(groups.map((g) => g.name));
+  for (let i = groups.length + 1; ; i++) {
+    const candidate = `分组 ${i}`;
+    if (!names.has(candidate)) return candidate;
+  }
+}
+
+interface RootGridProps {
+  minCellWidth: number;
+  colGap: number;
+  rowGap: number;
+  rowH: number;
+  isList: boolean;
+  /** 当前需要渲染的格子数量（含“添加图标”），不足一整行时网格整体居中 */
+  slotCount: number;
+  outerClassName: string;
+  outerStyle?: React.CSSProperties;
+  onContextMenu: (e: React.MouseEvent) => void;
+  children: React.ReactNode;
+}
+
+/**
+ * 根级图标网格容器：既是 CSS Grid 容器，也是 dnd-kit 的落点（grid:root），
+ * 拖动到空白格子时由指针坐标换算目标格子序号。
+ * 必须渲染在 DndContext 内部，才能注册 droppable。
+ */
+function RootGrid({
+  minCellWidth,
+  colGap,
+  rowGap,
+  rowH,
+  isList,
+  slotCount,
+  outerClassName,
+  outerStyle,
+  onContextMenu,
+  children,
+}: RootGridProps) {
+  const { ref: colsRef, cols: maxCols, width } = useGridColumns<HTMLDivElement>(minCellWidth, colGap);
+  const { setNodeRef } = useDroppable({ id: ROOT_GRID_ID });
+  const setRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      colsRef.current = el;
+      setNodeRef(el);
+    },
+    [colsRef, setNodeRef],
+  );
+  const effectiveCols = isList ? 1 : Math.max(1, Math.min(maxCols, slotCount));
+  // 固定列宽与“满行”时保持一致：图标不足一行时列宽不会被拉大，整组轨道居中排布
+  const trackW = !isList && width > 0 && maxCols > 0 ? (width - (maxCols - 1) * colGap) / maxCols : null;
+  const columnsTemplate =
+    trackW === null ? `repeat(${effectiveCols}, minmax(0, 1fr))` : `repeat(${effectiveCols}, ${trackW.toFixed(2)}px)`;
+  return (
+    <div className={outerClassName} style={outerStyle}>
+      <div
+        ref={setRef}
+        data-grid="root"
+        onContextMenu={onContextMenu}
+        className="grid w-full"
+        style={{
+          gridTemplateColumns: columnsTemplate,
+          justifyContent: isList ? undefined : 'center',
+          columnGap: colGap,
+          rowGap,
+          gridAutoRows: `${rowH}px`,
+          minHeight: isList ? undefined : 'max(200px, calc(100dvh - 420px))',
+        }}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export function IconGrid() {
+  const { nodes, removeNode, reorderNodes, groupNodes, moveNodeToGroup, ungroupFolder } = useAppStore();
+  const layout = useAppStore((s) => s.settings.layout);
+  const icons = useAppStore((s) => s.settings.icons);
+  const openNewTab = useAppStore((s) => s.settings.open.iconNewTab);
+  const showQuote = useAppStore((s) => s.settings.showQuote);
+  const showGroupSwitcher = useAppStore((s) => s.settings.showGroupSwitcher);
+  const groups = useAppStore((s) => s.settings.groups);
+  const activeGroupId = useAppStore((s) => s.activeGroupId);
+  const setActiveGroup = useAppStore((s) => s.setActiveGroup);
+  const addGroup = useAppStore((s) => s.addGroup);
+  const renameGroup = useAppStore((s) => s.renameGroup);
+  const [menu, setMenu] = useState<MenuState | null>(null);
+  const [editing, setEditing] = useState<Node | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [groupDialog, setGroupDialog] = useState<{ mode: 'create' } | { mode: 'rename'; group: IconGroup } | null>(null);
+  const [blankMenu, setBlankMenu] = useState<
+    { x: number; y: number; scope: 'root' } | { x: number; y: number; scope: 'folder'; folder: Node } | null
+  >(null);
+
+  // 网格布局参数：图标 + 两侧呼吸留白组成单元格，列数由容器宽度与 gapX 自适应（参考 iTab 紧凑排布）
+  const { isList, cellMin, rowH, colGap, rowGap } = getIconGridMetrics(icons, layout);
+  const gridAreaRef = useRef<HTMLDivElement>(null);
+  const wheelAccumRef = useRef(0);
+  const lastSwitchRef = useRef(0);
+
+  // 拖拽成组状态：hoverOverId 用于文件夹高亮，groupTargetId 表示停留已达成、松手即合并
+  const [hoverOverId, setHoverOverId] = useState<string | null>(null);
+  const [groupTargetId, setGroupTargetId] = useState<string | null>(null);
+  const groupTargetRef = useRef<string | null>(null);
+  const groupCandidateRef = useRef<string | null>(null);
+  const groupTimerRef = useRef<number | null>(null);
+
+  const clearGroupTimer = useCallback(() => {
+    if (groupTimerRef.current !== null) {
+      window.clearTimeout(groupTimerRef.current);
+      groupTimerRef.current = null;
+    }
+  }, []);
+
+  const resetDropState = useCallback(() => {
+    clearGroupTimer();
+    groupCandidateRef.current = null;
+    groupTargetRef.current = null;
+    setGroupTargetId(null);
+    setHoverOverId(null);
+  }, [clearGroupTimer]);
+
+  useEffect(() => () => clearGroupTimer(), [clearGroupTimer]);
+
+  const sensors = useSensors(
+    // 鼠标：移动超过 6px 才进入拖拽；触摸：交给 TouchSensor，轻扫可正常滚动页面，按住约 0.2s 后拖动图标
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 8 } }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+      // Space 启动键盘拖拽；Enter 留给按钮默认行为（打开链接 / 展开文件夹）
+      keyboardCodes: {
+        start: [KeyboardCode.Space],
+        cancel: [KeyboardCode.Esc],
+        end: [KeyboardCode.Space, KeyboardCode.Enter, KeyboardCode.Tab],
+      },
+    }),
+  );
+
+  useEffect(() => {
+    const handler = () => setAdding(true);
+    window.addEventListener('roamtab:add-node', handler);
+    return () => window.removeEventListener('roamtab:add-node', handler);
+  }, []);
+
+  // 侧栏「添加分组」入口
+  useEffect(() => {
+    const handler = () => setGroupDialog({ mode: 'create' });
+    window.addEventListener('roamtab:add-group', handler);
+    return () => window.removeEventListener('roamtab:add-group', handler);
+  }, []);
+
+  const fallbackGroupId = groups[0]?.id ?? DEFAULT_GROUP_ID;
+  const knownGroupIds = useMemo(() => new Set(groups.map((g) => g.id)), [groups]);
+  /** 节点所属分组：未知/缺省分组统一回落到第一个分组，避免导入或跨端数据丢失不可见 */
+  const groupOf = useCallback(
+    (node: Node) => (node.groupId && knownGroupIds.has(node.groupId) ? node.groupId : fallbackGroupId),
+    [knownGroupIds, fallbackGroupId],
+  );
+  const activeGroup = groups.find((g) => g.id === activeGroupId) ?? groups[0];
+  const activeGroupKey = activeGroup?.id ?? DEFAULT_GROUP_ID;
+
+  const roots = useMemo(
+    () => nodes.filter((n) => n.parentId === null && groupOf(n) === activeGroupKey).sort(byOrder),
+    [nodes, groupOf, activeGroupKey],
+  );
+  // 网格占位：按 orderIndex 排布，空位保留为空格子，不自动往前补位
+  const rootSlots = useMemo(() => buildGridSlots(roots), [roots]);
+
+  // 鼠标滚轮在页面任意位置切换分组（带节流与方向判定，避免触控板惯性连翻多页）；
+  // 弹窗/输入框内的滚动保留原生行为，拖拽图标时暂不切换
+  useEffect(() => {
+    if (groups.length <= 1) return;
+    const onWheel = (e: WheelEvent) => {
+      if (activeId) return;
+      const target = e.target instanceof Element ? e.target : null;
+      if (
+        target?.closest(
+          '[role="dialog"], [role="menu"], input, textarea, select, [contenteditable="true"], [data-wheel-ignore]',
+        )
+      ) {
+        return;
+      }
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      e.preventDefault();
+      const now = performance.now();
+      if (now - lastSwitchRef.current < 420) {
+        wheelAccumRef.current = 0;
+        return;
+      }
+      wheelAccumRef.current += e.deltaY;
+      if (Math.abs(wheelAccumRef.current) < 36) return;
+      const dir = wheelAccumRef.current > 0 ? 1 : -1;
+      wheelAccumRef.current = 0;
+      lastSwitchRef.current = now;
+      const currentIdx = Math.max(0, groups.findIndex((g) => g.id === activeGroupKey));
+      const next = groups[(currentIdx + dir + groups.length) % groups.length];
+      if (next) setActiveGroup(next.id);
+    };
+    window.addEventListener('wheel', onWheel, { passive: false });
+    return () => window.removeEventListener('wheel', onWheel);
+  }, [groups, activeGroupKey, setActiveGroup, activeId]);
+  const childrenOf = useMemo(() => {
+    const map = new Map<string, Node[]>();
+    for (const n of nodes) {
+      if (n.parentId === null) continue;
+      if (!map.has(n.parentId)) map.set(n.parentId, []);
+      map.get(n.parentId)!.push(n);
+    }
+    for (const list of map.values()) list.sort(byOrder);
+    return map;
+  }, [nodes]);
+
+  const activeNode = activeId ? nodes.find((n) => n.id === activeId) ?? null : null;
+  // 有文件夹展开时隐藏底部分组切换条，避免与悬浮面板重叠（切换分组仍可用滚轮/关闭面板后点按）
+  const hasExpandedFolder = roots.some((n) => n.type === 'folder' && n.isExpanded);
+
+  const openLinkUrl = (url: string) => {
+    if (openNewTab) {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } else {
+      window.location.href = url;
+    }
+  };
+
+  /** 展开某个文件夹时先收起其它文件夹，避免多个悬浮面板互相遮挡 */
+  const toggleFolderSolo = useCallback((id: string) => {
+    const state = useAppStore.getState();
+    const target = state.nodes.find((n) => n.id === id);
+    if (target && !target.isExpanded) {
+      state.nodes
+        .filter((n) => n.id !== id && n.type === 'folder' && n.isExpanded)
+        .forEach((n) => void state.toggleFolder(n.id));
+    }
+    void state.toggleFolder(id);
+  }, []);
+
+  const openNode = (node: Node) => {
+    if (node.type === 'folder') {
+      toggleFolderSolo(node.id);
+      return;
+    }
+    if (!node.url) return;
+    openLinkUrl(node.url);
+  };
+
+  const handleDragStart = ({ active }: DragStartEvent) => {
+    setActiveId(String(active.id));
+    resetDropState();
+  };
+
+  // 拖到另一个根级链接图标上并停留片刻 → 标记为可合并成文件夹
+  const handleDragOver = useCallback(
+    ({ active, over }: DragOverEvent) => {
+      const overId = over ? String(over.id) : null;
+      setHoverOverId(overId);
+
+      const activeDrag = nodes.find((n) => n.id === active.id);
+      const overNode =
+        overId && !overId.startsWith(FOLDER_CONTAINER_PREFIX)
+          ? nodes.find((n) => n.id === overId)
+          : undefined;
+      const canGroup =
+        !!activeDrag &&
+        activeDrag.type === 'link' &&
+        !!overNode &&
+        overNode.type === 'link' &&
+        overNode.id !== activeDrag.id &&
+        overNode.parentId === null;
+
+      if (!canGroup) {
+        clearGroupTimer();
+        groupCandidateRef.current = null;
+        if (groupTargetRef.current !== null) {
+          groupTargetRef.current = null;
+          setGroupTargetId(null);
+        }
+        return;
+      }
+
+      if (groupCandidateRef.current === overNode!.id) return;
+      clearGroupTimer();
+      groupCandidateRef.current = overNode!.id;
+      if (groupTargetRef.current !== null) {
+        groupTargetRef.current = null;
+        setGroupTargetId(null);
+      }
+      const candidateId = overNode!.id;
+      groupTimerRef.current = window.setTimeout(() => {
+        groupTimerRef.current = null;
+        groupTargetRef.current = candidateId;
+        setGroupTargetId(candidateId);
+      }, GROUP_HOLD_MS);
+    },
+    [nodes, clearGroupTimer],
+  );
+
+  const handleDragEnd = async ({ active, over, activatorEvent, delta }: DragEndEvent) => {
+    setActiveId(null);
+    const groupTarget = groupTargetRef.current;
+    resetDropState();
+    if (!over) return;
+
+    const activeNode = nodes.find((n) => n.id === active.id);
+    if (!activeNode) return;
+    const overId = String(over.id);
+    if (overId === activeNode.id) return;
+
+    // 拖到底部分组胶囊并松手 → 把根级图标（链接或整个文件夹）移入该分组
+    if (overId.startsWith(GROUP_DROP_PREFIX)) {
+      if (activeNode.parentId !== null) return;
+      const targetGroupId = overId.slice(GROUP_DROP_PREFIX.length);
+      if (targetGroupId === groupOf(activeNode)) return;
+      void moveNodeToGroup(activeNode.id, targetGroupId);
+      return;
+    }
+
+    // 已完成停留：松手把两个链接合并成新文件夹，并打开命名弹窗
+    if (groupTarget && overId === groupTarget) {
+      const folder = await groupNodes(activeNode.id, groupTarget);
+      if (folder) setEditing(folder);
+      return;
+    }
+
+    // 指针位置（用于把图标放到任意空白格子）
+    const pointerPoint = (): { x: number; y: number } | null => {
+      const ae = activatorEvent as Partial<PointerEvent> | null | undefined;
+      if (ae && typeof ae.clientX === 'number' && typeof ae.clientY === 'number') {
+        return { x: ae.clientX + delta.x, y: ae.clientY + delta.y };
+      }
+      const rect = active.rect.current.translated;
+      if (rect) return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      return null;
+    };
+    const slotAtGrid = (key: string): number | null => {
+      const el = Array.from(document.querySelectorAll<HTMLElement>('[data-grid]')).find(
+        (node) => node.dataset.grid === key,
+      );
+      const p = pointerPoint();
+      if (!el || !p) return null;
+      return gridSlotAtPoint(el, p.x, p.y);
+    };
+
+    const activeIsFolder = activeNode.type === 'folder';
+    let targetParent: string | null;
+    let overNode: Node | undefined;
+    /** 落在空白格子时的目标格子序号 */
+    let explicitSlot: number | null = null;
+
+    if (overId === ROOT_GRID_ID) {
+      targetParent = null;
+      explicitSlot = slotAtGrid('root');
+    } else if (overId.startsWith(FOLDER_CONTAINER_PREFIX)) {
+      targetParent = overId.slice(FOLDER_CONTAINER_PREFIX.length);
+      // 文件夹不能放进文件夹；拖到自己所在的容器空白区视为不移动
+      if (activeIsFolder || targetParent === activeNode.id) return;
+      explicitSlot = slotAtGrid(overId);
+    } else {
+      overNode = nodes.find((n) => n.id === overId);
+      if (!overNode) return;
+      if (overNode.type === 'folder') {
+        // 落在文件夹图标上 → 移入该文件夹末尾（文件夹本身不允许嵌套）
+        if (activeIsFolder) return;
+        targetParent = overNode.id;
+      } else {
+        targetParent = overNode.parentId;
+      }
+    }
+
+    if (targetParent !== null) {
+      const parent = nodes.find((n) => n.id === targetParent);
+      if (!parent || parent.type !== 'folder') return;
+    }
+
+    // 防止把文件夹拖进自己或其后代（合并后修复前的提前规避）
+    if (activeIsFolder) {
+      let cursor: string | null = targetParent;
+      const walked = new Set<string>();
+      while (cursor) {
+        if (cursor === activeNode.id || walked.has(cursor)) return;
+        walked.add(cursor);
+        cursor = nodes.find((n) => n.id === cursor)?.parentId ?? null;
+      }
+    }
+
+    const childrenSorted = (parentId: string | null): Node[] =>
+      nodes.filter((n) => n.parentId === parentId).sort(byOrder);
+
+    const oldParent = activeNode.parentId;
+    const sameParent = oldParent === targetParent;
+    const items: Array<{ id: string; parentId: string | null; orderIndex: number }> = [];
+
+    if (sameParent) {
+      if (explicitSlot !== null) {
+        // 拖到空白格子：原格子留空，图标直接放入目标格；目标格被占用时按占用顺序置换
+        if (explicitSlot === activeNode.orderIndex) return;
+        const list = childrenSorted(targetParent);
+        const occupant = list.find((n) => n.orderIndex === explicitSlot && n.id !== activeNode.id);
+        if (!occupant) {
+          items.push({ id: activeNode.id, parentId: targetParent, orderIndex: explicitSlot });
+        } else {
+          const from = list.findIndex((n) => n.id === activeNode.id);
+          const to = list.findIndex((n) => n.id === occupant.id);
+          if (from < 0 || to < 0 || from === to) return;
+          const moved = arrayMove(list, from, to);
+          const slotSet = list.map((n) => n.orderIndex).sort((a, b) => a - b);
+          moved.forEach((n, i) => {
+            const slot = slotSet[i];
+            if (n.orderIndex !== slot) items.push({ id: n.id, parentId: targetParent, orderIndex: slot });
+          });
+        }
+      } else {
+        // 同级调整：占用格子的集合保持不变，被拖拽图标与落点图标之间交换所占的格子，空位仍为空位
+        if (overId.startsWith(FOLDER_CONTAINER_PREFIX)) {
+          // 落到自己所在容器的空白区：保持原位置不动
+          return;
+        } else if (overNode && overNode.type === 'folder') {
+          return; // 同级文件夹图标不会作为“同级排序”的落点（已在上面转成移入文件夹）
+        } else if (!overNode) {
+          return;
+        }
+        const list = childrenSorted(targetParent);
+        const from = list.findIndex((n) => n.id === activeNode.id);
+        const to = list.findIndex((n) => n.id === overNode.id);
+        if (from < 0 || to < 0 || from === to) return;
+        const moved = arrayMove(list, from, to);
+        const slotSet = list.map((n) => n.orderIndex).sort((a, b) => a - b);
+        moved.forEach((n, i) => {
+          const slot = slotSet[i];
+          if (n.orderIndex !== slot) items.push({ id: n.id, parentId: targetParent, orderIndex: slot });
+        });
+      }
+    } else {
+      // 跨容器：源容器其余图标保持原格子（空位保留，不自动前移补位）；
+      // 目标容器直接放入空白格子，或占用格子上按落点位置插入、后续图标顺延到下一个格子
+      const targetList = childrenSorted(targetParent).filter((n) => n.id !== activeNode.id);
+      const targetSlots = targetList.map((n) => n.orderIndex).sort((a, b) => a - b);
+      const slotFree = explicitSlot !== null && !targetList.some((n) => n.orderIndex === explicitSlot);
+      if (slotFree) {
+        items.push({ id: activeNode.id, parentId: targetParent, orderIndex: explicitSlot! });
+      } else {
+        let insertAt = targetList.length;
+        if (explicitSlot !== null) {
+          insertAt = targetList.filter((n) => n.orderIndex < explicitSlot!).length;
+        } else if (overNode && overNode.parentId === targetParent && overNode.type !== 'folder') {
+          const overIdx = targetList.findIndex((n) => n.id === overNode!.id);
+          if (overIdx >= 0) {
+            // 根据被拖拽图标中心与目标图标中心的相对位置决定插在目标前还是后
+            const draggedRect = active.rect.current.translated;
+            const after = draggedRect
+              ? draggedRect.left + draggedRect.width / 2 > over.rect.left + over.rect.width / 2
+              : false;
+            insertAt = overIdx + (after ? 1 : 0);
+          }
+        }
+        const nextSlot = targetSlots.length > 0 ? targetSlots[targetSlots.length - 1] + 1 : 0;
+        const slotSet = [...targetSlots, nextSlot];
+        const ordered = [...targetList];
+        ordered.splice(insertAt, 0, activeNode);
+        ordered.forEach((n, i) => {
+          const slot = slotSet[i];
+          if (n.id === activeNode.id || n.orderIndex !== slot) {
+            items.push({ id: n.id, parentId: targetParent, orderIndex: slot });
+          }
+        });
+      }
+    }
+
+    if (items.length > 0) void reorderNodes(items);
+  };
+
+  const dropStateFor = (node: Node): TileDropState => {
+    if (!activeNode || activeNode.id === node.id) return null;
+    if (groupTargetId === node.id) return 'group';
+    if (activeNode.type === 'link' && node.type === 'folder' && hoverOverId === node.id) return 'into';
+    if (
+      activeNode.type === 'link' &&
+      node.type === 'link' &&
+      node.parentId === null &&
+      hoverOverId === node.id
+    ) {
+      return 'candidate';
+    }
+    return null;
+  };
+
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const rootItems = roots.map((n) => n.id);
+
+  // 自动整理：把容器内的图标按当前顺序紧凑地重新占据 0..n-1 格子（消除空位）
+  const arrangeList = (list: Node[], parentId: string | null) => {
+    const sorted = [...list].sort(byOrder);
+    const items = sorted
+      .map((n, i) => ({ id: n.id, parentId, orderIndex: i }))
+      .filter((it, i) => sorted[i].orderIndex !== it.orderIndex);
+    if (items.length === 0) return;
+    void reorderNodes(items);
+  };
+
+  // 收起当前所有已展开的文件夹（点击空白处或切换分组时调用）
+  const collapseExpandedFolders = useCallback(() => {
+    const state = useAppStore.getState();
+    state.nodes
+      .filter((n) => n.type === 'folder' && n.isExpanded)
+      .forEach((n) => void state.toggleFolder(n.id));
+  }, []);
+
+  // 点击空白处收起展开的文件夹；文件夹面板/文件夹图标/弹窗/菜单/分组切换条内点击不处理
+  useEffect(() => {
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      const target = e.target instanceof Element ? e.target : null;
+      if (
+        target?.closest(
+          '[data-folder-panel], [data-tile], [role="dialog"], [role="menu"], [data-folder-ignore]',
+        )
+      ) {
+        return;
+      }
+      collapseExpandedFolders();
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => window.removeEventListener('pointerdown', onPointerDown);
+  }, [collapseExpandedFolders]);
+
+  // 切换分组时自动收起文件夹（首次挂载不处理）
+  const prevGroupKeyRef = useRef(activeGroupKey);
+  useEffect(() => {
+    if (prevGroupKeyRef.current === activeGroupKey) return;
+    prevGroupKeyRef.current = activeGroupKey;
+    collapseExpandedFolders();
+  }, [activeGroupKey, collapseExpandedFolders]);
+
+  // 触摸端长按空白区域（页面空白、网格间隙、文件夹面板空白）打开对应空白菜单（自动整理）
+  useEffect(() => {
+    let timer: number | null = null;
+    let start: { x: number; y: number } | null = null;
+    const cancel = () => {
+      if (timer !== null) {
+        window.clearTimeout(timer);
+        timer = null;
+      }
+      start = null;
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.pointerType === 'mouse' || e.button !== 0) return;
+      const target = e.target instanceof Element ? e.target : null;
+      if (!target) return;
+      if (
+        target.closest(
+          '[data-tile], button, a, input, textarea, select, [contenteditable="true"], [role="dialog"], [role="menu"], [role="listbox"]',
+        )
+      ) {
+        return;
+      }
+      const panel = target.closest<HTMLElement>('[data-folder-panel]');
+      const x = e.clientX;
+      const y = e.clientY;
+      cancel();
+      start = { x, y };
+      timer = window.setTimeout(() => {
+        timer = null;
+        if (window.navigator.vibrate) window.navigator.vibrate(10);
+        if (panel) {
+          const folder = useAppStore.getState().nodes.find((n) => n.id === panel.dataset.folderPanel);
+          if (folder) {
+            setMenu(null);
+            setBlankMenu({ x, y, scope: 'folder', folder });
+          }
+        } else {
+          setMenu(null);
+          setBlankMenu({ x, y, scope: 'root' });
+        }
+      }, 520);
+    };
+    const onPointerMove = (e: PointerEvent) => {
+      if (!start) return;
+      if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) cancel();
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', cancel);
+    window.addEventListener('pointercancel', cancel);
+    return () => {
+      cancel();
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', cancel);
+      window.removeEventListener('pointercancel', cancel);
+    };
+  }, []);
+
+  return (
+    <DndContext
+      sensors={sensors}
+      collisionDetection={collisionDetection}
+      onDragStart={handleDragStart}
+      onDragOver={handleDragOver}
+      onDragCancel={() => {
+        setActiveId(null);
+        resetDropState();
+      }}
+      onDragEnd={(event) => void handleDragEnd(event)}
+    >
+      <div ref={gridAreaRef}>
+        <SortableContext items={rootItems} strategy={rectSortingStrategy}>
+          <RootGrid
+            minCellWidth={isList ? 1 : cellMin}
+            colGap={colGap}
+            rowGap={rowGap}
+            rowH={rowH}
+            isList={isList}
+            slotCount={rootSlots.length + 1}
+            outerClassName={isList ? 'mx-auto w-full max-w-[620px] px-2 sm:px-6' : 'mx-auto w-full px-2 sm:px-6'}
+            outerStyle={
+              isList
+                ? undefined
+                : { maxWidth: icons.maxWidthUnit === '%' ? `${icons.maxWidth}%` : `${icons.maxWidth}px` }
+            }
+            onContextMenu={(e) => {
+              const target = e.target as Element | null;
+              if (target?.closest('[data-tile], button')) return;
+              e.preventDefault();
+              setMenu(null);
+              setBlankMenu({ x: e.clientX, y: e.clientY, scope: 'root' });
+            }}
+          >
+            {rootSlots.map((node, slot) =>
+              node ? (
+                <SortableTile
+                  key={node.id}
+                  node={node}
+                  fill
+                  childNodes={childrenOf.get(node.id)}
+                  dropState={dropStateFor(node)}
+                  onOpen={openNode}
+                  onToggleFolder={toggleFolderSolo}
+                  onContextMenu={(n, x, y) => setMenu({ node: n, x, y })}
+                />
+              ) : (
+                <div key={`gap-${slot}`} aria-hidden data-grid-gap={slot} className="pointer-events-none" />
+              ),
+            )}
+
+            <button
+              type="button"
+              onClick={() => setAdding(true)}
+              title="添加图标"
+              className={`group flex h-full w-full transition focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70 ${
+                isList
+                  ? 'items-center justify-start gap-3 rounded-2xl border border-dashed border-white/25 px-3 hover:border-white/40 hover:bg-white/[0.10]'
+                  : 'flex-col items-center justify-center gap-0 rounded-2xl p-0 hover:bg-white/[0.08]'
+              }`}
+            >
+              <span
+                className={`flex shrink-0 items-center justify-center border border-dashed border-white/60 bg-white/15 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] backdrop-blur-xl transition group-hover:border-white/85 group-hover:bg-white/25 group-active:scale-95 ${
+                  isList ? 'h-12 w-12 rounded-[14px]' : ''
+                }`}
+                style={
+                  isList
+                    ? undefined
+                    : { width: icons.size, height: icons.size, borderRadius: icons.radius }
+                }
+              >
+                <Plus size={isList ? 22 : Math.round(icons.size * 0.42)} strokeWidth={1.9} />
+              </span>
+              {isList ? (
+                <span className="text-xs font-medium text-white/80">添加图标</span>
+              ) : (
+                <span
+                  style={{
+                    fontSize: icons.labelSize,
+                    maxWidth: `calc(100% + ${icons.gapX + 2}px)`,
+                    textShadow: '0 1px 3px rgba(8,30,55,0.5), 0 2px 8px rgba(8,30,55,0.28)',
+                  }}
+                  className="mt-1 truncate text-center font-medium leading-tight text-white/85"
+                >
+                  添加图标
+                </span>
+              )}
+            </button>
+          </RootGrid>
+        </SortableContext>
+
+        {/* 拖动根级图标时显示目标分组栏；否则显示常规分组切换条（可在设置中关闭） */}
+        {activeNode && activeNode.parentId === null && groups.length > 1 ? (
+          <GroupDropBar
+            groups={groups}
+            sourceGroupId={groupOf(activeNode)}
+            bottomClass={
+              showQuote
+                ? 'bottom-[calc(4.75rem+env(safe-area-inset-bottom))] sm:bottom-20'
+                : 'bottom-[calc(2rem+env(safe-area-inset-bottom))] sm:bottom-8'
+            }
+          />
+        ) : showGroupSwitcher && groups.length > 1 && !hasExpandedFolder ? (
+          <div
+            className={`pointer-events-none fixed inset-x-0 z-20 flex justify-center px-3 sm:px-6 ${
+              showQuote
+                ? 'bottom-[calc(4.75rem+env(safe-area-inset-bottom))] sm:bottom-20'
+                : 'bottom-[calc(2rem+env(safe-area-inset-bottom))] sm:bottom-8'
+            }`}
+            aria-label="图标分组"
+          >
+            <div
+              data-folder-ignore
+              className="pointer-events-auto flex items-center gap-1 rounded-full border border-white/25 bg-slate-950/25 p-1.5 pl-2 pr-3 shadow-[0_10px_28px_-14px_rgba(6,24,48,0.6),inset_0_1px_0_rgba(255,255,255,0.16)] backdrop-blur-xl"
+            >
+              {groups.map((g) => {
+                const active = g.id === activeGroupKey;
+                return (
+                  <button
+                    key={g.id}
+                    type="button"
+                    title={`${g.name}（双击重命名）`}
+                    aria-label={g.name}
+                    aria-current={active ? 'true' : undefined}
+                    onClick={() => setActiveGroup(g.id)}
+                    onDoubleClick={() => setGroupDialog({ mode: 'rename', group: g })}
+                    className="group flex h-5 items-center justify-center rounded-full px-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+                  >
+                    <span
+                      className={`block h-1.5 rounded-full transition-all duration-300 ${
+                        active
+                          ? 'w-6 bg-white shadow-[0_1px_6px_rgba(15,40,70,0.5)]'
+                          : 'w-1.5 bg-white/45 group-hover:bg-white/85'
+                      }`}
+                    />
+                  </button>
+                );
+              })}
+              <span className="ml-1.5 text-[11px] font-medium tracking-wide text-white/90 [text-shadow:0_1px_3px_rgba(8,30,55,0.65),0_2px_8px_rgba(8,30,55,0.4)]">
+                {activeGroup?.name}
+              </span>
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+      {/* 展开的文件夹以悬浮面板形式锚定在图标附近，不占用网格/页面布局 */}
+      {roots
+        .filter((n) => n.type === 'folder' && n.isExpanded)
+        .map((folder) => (
+          <FolderGroup
+            key={folder.id}
+            folder={folder}
+            children={childrenOf.get(folder.id) ?? []}
+            onOpen={openNode}
+            onToggleFolder={toggleFolderSolo}
+            onContextMenu={(n, x, y) => setMenu({ node: n, x, y })}
+            onBlankContextMenu={(f, x, y) => {
+              setMenu(null);
+              setBlankMenu({ x, y, scope: 'folder', folder: f });
+            }}
+          />
+        ))}
+
+      <DragOverlay dropAnimation={null}>
+        {activeNode && (
+          <div className="pointer-events-none rounded-2xl bg-white/10 p-2 shadow-2xl ring-1 ring-white/25 backdrop-blur-md">
+            <TileContent
+              node={activeNode}
+              childNodes={childrenOf.get(activeNode.id)}
+              onToggleFolder={() => undefined}
+              dragging
+            />
+          </div>
+        )}
+      </DragOverlay>
+
+      {menu && (
+        <ContextMenu
+          node={menu.node}
+          x={menu.x}
+          y={menu.y}
+          onClose={closeMenu}
+          onEdit={() => {
+            setEditing(menu.node);
+            setMenu(null);
+          }}
+          onOpenUrl={openLinkUrl}
+          onUngroup={
+            menu.node.type === 'folder'
+              ? () => {
+                  void ungroupFolder(menu.node.id);
+                  setMenu(null);
+                }
+              : undefined
+          }
+          onDelete={() => {
+            // 子节点由服务端在同一事务内提升到根级并重排，避免孤儿或部分成功
+            void removeNode(menu.node.id);
+            setMenu(null);
+          }}
+        />
+      )}
+
+      {blankMenu && (
+        <BlankMenu
+          x={blankMenu.x}
+          y={blankMenu.y}
+          onClose={() => setBlankMenu(null)}
+          onArrange={() => {
+            if (blankMenu.scope === 'root') arrangeList(roots, null);
+            else arrangeList(childrenOf.get(blankMenu.folder.id) ?? [], blankMenu.folder.id);
+          }}
+        />
+      )}
+
+      <NodeDialog open={adding} onClose={() => setAdding(false)} />
+      <NodeDialog open={!!editing} node={editing} onClose={() => setEditing(null)} />
+      <GroupDialog
+        open={groupDialog !== null}
+        mode={groupDialog?.mode === 'rename' ? 'rename' : 'create'}
+        initialName={
+          groupDialog?.mode === 'rename' ? groupDialog.group.name : nextGroupName(groups)
+        }
+        onConfirm={async (name) => {
+          if (groupDialog?.mode === 'rename') return renameGroup(groupDialog.group.id, name);
+          const id = await addGroup(name);
+          return id !== null;
+        }}
+        onClose={() => setGroupDialog(null)}
+      />
+    </DndContext>
+  );
+}

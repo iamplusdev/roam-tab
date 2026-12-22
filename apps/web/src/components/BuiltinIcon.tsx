@@ -1,0 +1,157 @@
+import { useEffect, useState } from 'react';
+import { Coffee } from 'lucide-react';
+import type { IconType } from '@roamtab/shared';
+import githubSvg from 'simple-icons/icons/github.svg?raw';
+import figmaSvg from 'simple-icons/icons/figma.svg?raw';
+import vercelSvg from 'simple-icons/icons/vercel.svg?raw';
+import reactSvg from 'simple-icons/icons/react.svg?raw';
+import gmailSvg from 'simple-icons/icons/gmail.svg?raw';
+import csdnSvg from 'simple-icons/icons/csdn.svg?raw';
+import intellijSvg from 'simple-icons/icons/intellijidea.svg?raw';
+import shieldsSvg from 'simple-icons/icons/shieldsdotio.svg?raw';
+import leetcodeSvg from 'simple-icons/icons/leetcode.svg?raw';
+import antdesignSvg from 'simple-icons/icons/antdesign.svg?raw';
+
+interface Props {
+  name?: string;
+  iconName?: string;
+  iconType?: IconType;
+  iconUrl?: string;
+  iconRef?: string;
+  /** 站点地址，favicon 模式且未填 iconUrl 时自动推导 /favicon.ico */
+  siteUrl?: string;
+  size?: number;
+  /** 图标圆角（px）；圆形图标传 size / 2 */
+  radius?: number;
+}
+
+interface BrandSpec {
+  /** CSS 背景（支持渐变） */
+  bg: string;
+  fg: string;
+  /** 24×24 品牌矢量路径 */
+  path?: string;
+  icon?: typeof Coffee;
+  text?: string;
+  /** 字形占图标尺寸比例 */
+  glyphScale?: number;
+}
+
+const pathOf = (svg: string) => /<path[^>]*\bd="([^"]+)"/.exec(svg)?.[1] ?? '';
+
+/** 常见内置品牌的官方图形，让图标页更接近 iTab 的彩色应用图标观感 */
+const BRANDS: Record<string, BrandSpec> = {
+  github: { bg: '#ffffff', fg: '#181717', path: pathOf(githubSvg) },
+  figma: { bg: '#F24E1E', fg: '#ffffff', path: pathOf(figmaSvg) },
+  vercel: { bg: '#000000', fg: '#ffffff', path: pathOf(vercelSvg) },
+  react: { bg: '#20232A', fg: '#61DAFB', path: pathOf(reactSvg) },
+  java: { bg: 'linear-gradient(145deg, #2c2c30, #131316)', fg: '#f89820', icon: Coffee, glyphScale: 0.46 },
+  gmail: { bg: '#ffffff', fg: '#EA4335', path: pathOf(gmailSvg) },
+  csdn: { bg: '#FC5531', fg: '#ffffff', path: pathOf(csdnSvg) },
+  idea: { bg: '#000000', fg: '#ffffff', path: pathOf(intellijSvg) },
+  shields: { bg: '#FF6A3D', fg: '#ffffff', path: pathOf(shieldsSvg) },
+  feishu: { bg: 'linear-gradient(145deg, #4c8dff, #2e63f0)', fg: '#ffffff', text: '飞', glyphScale: 0.42 },
+  leetcode: { bg: '#FFA116', fg: '#ffffff', path: pathOf(leetcodeSvg) },
+  wps: { bg: 'linear-gradient(145deg, #3b8cff, #1e5fe0)', fg: '#ffffff', text: 'W', glyphScale: 0.44 },
+  arco: { bg: 'linear-gradient(145deg, #2b74ff, #0e42c9)', fg: '#ffffff', text: 'A', glyphScale: 0.44 },
+  antdv: { bg: '#0170FE', fg: '#ffffff', path: pathOf(antdesignSvg) },
+};
+
+/** 可供选择的内置图标名（供表单 datalist 使用） */
+export const BUILTIN_ICON_KEYS = Object.keys(BRANDS);
+
+function fallback(name: string) {
+  const colors = ['#3b82f6', '#8b5cf6', '#ec4899', '#f59e0b', '#10b981', '#ef4444'];
+  let hash = 0;
+  for (const ch of name) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  return {
+    bg: colors[hash % colors.length],
+    fg: '#ffffff',
+    label: name.trim().slice(0, 1).toUpperCase() || '?',
+  };
+}
+
+/** 从站点 URL 推导默认 favicon 地址（跨域图片允许直接加载，失败会自动降级） */
+function faviconFromSite(siteUrl?: string): string | undefined {
+  if (!siteUrl) return undefined;
+  try {
+    const u = new URL(siteUrl);
+    return `${u.origin}/favicon.ico`;
+  } catch {
+    return undefined;
+  }
+}
+
+export function BuiltinIcon({ name, iconName, iconType, iconUrl, iconRef, siteUrl, size = 48, radius = 14 }: Props) {
+  const style = { width: size, height: size, borderRadius: radius };
+  const [failed, setFailed] = useState(false);
+
+  // 图标来源变化时重置失败状态，避免换图后仍显示降级图标
+  useEffect(() => {
+    setFailed(false);
+  }, [iconType, iconUrl, iconRef, siteUrl]);
+
+  const imgSrc =
+    iconType === 'upload' && iconRef
+      ? `/api-icons/${encodeURIComponent(iconRef)}`
+      : iconType === 'favicon'
+        ? iconUrl || faviconFromSite(siteUrl)
+        : undefined;
+
+  if (imgSrc && !failed) {
+    return (
+      <img
+        src={imgSrc}
+        alt={name ?? ''}
+        style={style}
+        className={`border border-white/20 bg-white object-contain shadow-[0_6px_16px_-6px_rgba(0,0,0,0.45)] ${
+          size >= 28 ? 'p-1' : 'p-0.5'
+        }`}
+        onError={() => setFailed(true)}
+      />
+    );
+  }
+
+  const key = iconName ?? '';
+  const brand = BRANDS[key];
+  if (brand) {
+    const glyph = Math.round(size * (brand.glyphScale ?? 0.56));
+    const GlyphIcon = brand.icon;
+    const isLightTile = brand.bg.toLowerCase() === '#ffffff';
+    return (
+      <div
+        style={{ ...style, background: brand.bg, color: brand.fg }}
+        className={`flex items-center justify-center shadow-[0_6px_16px_-6px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.22)] ${
+          isLightTile ? 'border border-black/[0.06]' : 'border border-white/10'
+        }`}
+        aria-label={name}
+      >
+        {brand.path ? (
+          <svg viewBox="0 0 24 24" width={glyph} height={glyph} fill="currentColor" aria-hidden="true">
+            <path d={brand.path} />
+          </svg>
+        ) : GlyphIcon ? (
+          <GlyphIcon width={glyph} height={glyph} strokeWidth={1.9} aria-hidden="true" />
+        ) : (
+          <span
+            aria-hidden="true"
+            style={{ fontSize: glyph, fontWeight: 700, lineHeight: 1, letterSpacing: '-0.02em' }}
+          >
+            {brand.text}
+          </span>
+        )}
+      </div>
+    );
+  }
+
+  const spec = fallback(name ?? key);
+  return (
+    <div
+      style={{ ...style, background: spec.bg, color: spec.fg, fontSize: Math.round(size * 0.4) }}
+      className="flex items-center justify-center border border-white/10 font-semibold shadow-[0_6px_16px_-6px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.18)]"
+      aria-label={name}
+    >
+      {spec.label}
+    </div>
+  );
+}

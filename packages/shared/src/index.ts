@@ -1,0 +1,632 @@
+/**
+ * @roamtab/shared — 前后端共享领域类型
+ * 对应《RoamTab 技术方案（v0.2 收敛版）》第 3 节
+ */
+
+/** 混合逻辑时钟：物理毫秒 + 逻辑计数 + 设备 ID，保证多端全序 */
+export interface HLC {
+  p: number;
+  c: number;
+  id: string;
+}
+
+export type NodeType = 'link' | 'folder';
+export type IconType = 'favicon' | 'builtin' | 'upload';
+/** 链接地址的网络范围：外网 / 局域网 / 组网（Tailscale、ZeroTier 等） */
+export type NetworkScope = 'public' | 'lan' | 'mesh';
+
+/** 按网络范围保存的多地址表（每个范围最多一个地址） */
+export type NodeUrls = Partial<Record<NetworkScope, string>>;
+
+/** 图标分组（首页的一页图标）：一个分组对应一组根级图标，可用滚轮切换 */
+export interface IconGroup {
+  id: string;
+  name: string;
+}
+
+export const DEFAULT_GROUP_ID = 'default';
+
+export interface Node {
+  id: string;
+  type: NodeType;
+  parentId: string | null;
+  orderIndex: number;
+  name: string;
+  /** 所属图标分组（仅根级节点有意义；缺省视为默认分组） */
+  groupId?: string;
+
+  // link 专有 —— url 为当前主地址（单机打开时使用），urls 可同时保存多个网络范围的地址
+  url?: string;
+  /** 地址网络范围（仅作为录入提示与分类，不限制实际访问） */
+  network?: NetworkScope;
+  /** 同一图标的多范围地址：外网 / 局域网 / 组网，可分别打开或复制 */
+  urls?: NodeUrls;
+  iconType?: IconType;
+  iconUrl?: string;
+  iconName?: string;
+  iconRef?: string;
+
+  // folder 专有
+  isExpanded?: boolean;
+
+  // 同步与生命周期
+  hlc: HLC;
+  createdAt: number;
+  deleted?: boolean;
+  deletedAt?: number;
+}
+
+export interface Discovery {
+  containerId: string;
+  name: string;
+  ports: Array<{
+    private: number;
+    public?: number;
+    type: 'tcp' | 'udp';
+  }>;
+  discoveredAt: number;
+}
+
+export interface FolderOrder {
+  folderId: string;
+  ids: string[];
+  hlc: HLC;
+}
+
+export interface Tombstone {
+  nodeId: string;
+  hlc: HLC;
+  deletedAt: number;
+}
+
+export interface ConflictLog {
+  nodeId: string;
+  field?: keyof Node;
+  local: HLC;
+  remote: HLC;
+  resolution: 'local' | 'remote' | 'structure';
+  detectedAt: number;
+}
+
+export interface SyncMeta {
+  schemaVersion: 1;
+  deviceId: string;
+  hlc: HLC;
+  baseETag?: string;
+  lastSyncedAt?: number;
+}
+
+export interface SearchEngine {
+  id: string;
+  name: string;
+  urlTemplate: string;
+  icon?: string;
+}
+
+export interface WebDavSettings {
+  url: string;
+  username: string;
+  remotePath: string;
+  enabled: boolean;
+}
+
+export type WallpaperPreset = 'snow' | 'dawn' | 'dusk' | 'ocean' | 'plain';
+export type IconShape = 'rounded' | 'circle';
+export type ClockFont = 'default' | 'harmony' | 'serif' | 'mono';
+export type SidebarPosition = 'left' | 'right';
+
+export const DEFAULT_WEBDAV: WebDavSettings = {
+  url: '',
+  username: '',
+  remotePath: 'roamtab/nodes.json',
+  enabled: false,
+};
+
+export interface Settings {
+  activeEngineId: string;
+  engines: SearchEngine[];
+  theme: 'light' | 'dark' | 'system';
+  /** 主题色（十六进制），用于主要交互控件 */
+  accentColor: string;
+  layout: 'grid' | 'list';
+  /** 极简模式：隐藏图标网格，仅保留时钟与搜索框 */
+  minimal: boolean;
+  /** 底部显示一言 */
+  showQuote: boolean;
+  /** 底部显示分组切换（指示点与当前分组名） */
+  showGroupSwitcher: boolean;
+  /** 图标分组列表（至少包含一个分组；节点通过 groupId 归属，缺省为默认分组） */
+  groups: IconGroup[];
+  /** 新标签页打开行为 */
+  open: {
+    searchNewTab: boolean;
+    iconNewTab: boolean;
+  };
+  search: {
+    /** 显示搜索栏 */
+    show: boolean;
+    /** 是否显示搜索框左侧的引擎切换按钮 */
+    showEngineSwitcher: boolean;
+    /** 记录并展示搜索历史（仅本设备 localStorage） */
+    showHistory: boolean;
+    /** 搜索框最大宽度（px） */
+    width: number;
+    /** 搜索框高度（px） */
+    height: number;
+    /** 搜索框圆角（px） */
+    radius: number;
+    /** 搜索框背景不透明度（0.15–1） */
+    opacity: number;
+  };
+  icons: {
+    /** 图标边长（px） */
+    size: number;
+    shape: IconShape;
+    /** 图标圆角（px，圆形形状时忽略） */
+    radius: number;
+    /** 图标不透明度（0.2–1） */
+    opacity: number;
+    /** 图标横向间距（px） */
+    gapX: number;
+    /** 图标纵向间距（px） */
+    gapY: number;
+    /** 横纵间距同步 */
+    gapSync: boolean;
+    /** 是否显示图标名称 */
+    showLabel: boolean;
+    labelSize: number;
+    labelColor: string;
+    /** 图标区域最大宽度 */
+    maxWidth: number;
+    maxWidthUnit: 'px' | '%';
+  };
+  clock: {
+    show: boolean;
+    showMonthDay: boolean;
+    showWeekday: boolean;
+    showLunar: boolean;
+    use24h: boolean;
+    showSeconds: boolean;
+    bold: boolean;
+    size: number;
+    font: ClockFont;
+    /** 十六进制颜色或 'gradient' */
+    color: string;
+  };
+  wallpaper: {
+    preset: WallpaperPreset;
+    /** 自定义背景图 URL（非空时优先于预设） */
+    imageUrl: string;
+    /** 遮罩浓度（0–80） */
+    overlay: number;
+    /** 模糊度（px，0–20） */
+    blur: number;
+  };
+  sidebar: {
+    show: boolean;
+    position: SidebarPosition;
+    autoHide: boolean;
+    opacity: number;
+    width: number;
+  };
+  webdav?: WebDavSettings;
+  sync: {
+    intervalMs: number;
+  };
+}
+
+/** 部分更新设置时的入参：嵌套字段可只传需要修改的键 */
+export type SettingsPatch = Partial<
+  Omit<Settings, 'search' | 'icons' | 'clock' | 'wallpaper' | 'sidebar' | 'sync' | 'webdav' | 'open'>
+> & {
+  open?: Partial<Settings['open']>;
+  search?: Partial<Settings['search']>;
+  icons?: Partial<Settings['icons']>;
+  clock?: Partial<Settings['clock']>;
+  wallpaper?: Partial<Settings['wallpaper']>;
+  sidebar?: Partial<Settings['sidebar']>;
+  sync?: Partial<Settings['sync']>;
+  webdav?: Partial<WebDavSettings>;
+  webdavPassword?: string;
+};
+
+/** 本地备份快照的摘要与内容 */
+export interface BackupSummary {
+  id: string;
+  createdAt: number;
+  nodeCount: number;
+}
+
+export interface BackupPayload {
+  nodes: Node[];
+  settings: Settings;
+}
+
+/** 同步快照（nodes.json 的内容） */
+export interface SyncSnapshot {
+  meta: SyncMeta;
+  nodes: Node[];
+  tombstones: Tombstone[];
+  orders: FolderOrder[];
+  conflicts: ConflictLog[];
+}
+
+/** 导入 / 导出文件格式 */
+export interface ExportBundle {
+  schemaVersion: 1;
+  exportedAt: number;
+  nodes: Node[];
+  settings: Settings;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  activeEngineId: 'baidu',
+  engines: [
+    { id: 'baidu', name: '百度', urlTemplate: 'https://www.baidu.com/s?wd=%s' },
+    { id: 'bing', name: '必应', urlTemplate: 'https://www.bing.com/search?q=%s' },
+    { id: 'google', name: 'Google', urlTemplate: 'https://www.google.com/search?q=%s' },
+  ],
+  theme: 'light',
+  accentColor: '#2f7cf6',
+  layout: 'grid',
+  minimal: false,
+  showQuote: true,
+  showGroupSwitcher: true,
+  groups: [{ id: DEFAULT_GROUP_ID, name: '默认分组' }],
+  open: { searchNewTab: true, iconNewTab: true },
+  search: {
+    show: true,
+    showEngineSwitcher: true,
+    showHistory: true,
+    width: 460,
+    height: 44,
+    radius: 22,
+    opacity: 0.4,
+  },
+  icons: {
+    // 默认值按 iTab 的紧凑网格调校：46px 图标 + 8px 间距，1100px 宽下每行约 15 个图标
+    size: 46,
+    shape: 'rounded',
+    radius: 12,
+    opacity: 1,
+    gapX: 8,
+    gapY: 8,
+    gapSync: true,
+    showLabel: true,
+    labelSize: 12,
+    labelColor: '#ffffff',
+    maxWidth: 1100,
+    maxWidthUnit: 'px',
+  },
+  clock: {
+    show: true,
+    showMonthDay: true,
+    showWeekday: true,
+    showLunar: true,
+    use24h: true,
+    showSeconds: false,
+    bold: false,
+    size: 72,
+    font: 'default',
+    color: '#ffffff',
+  },
+  wallpaper: { preset: 'snow', imageUrl: '', overlay: 5, blur: 0 },
+  sidebar: { show: true, position: 'right', autoHide: false, opacity: 1, width: 56 },
+  sync: { intervalMs: 30_000 },
+};
+
+const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
+const HEX_COLOR = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+/** 清洗设置补丁中的数值/枚举，防止越界或非法值写入 */
+export function sanitizeSettingsPatch(patch: SettingsPatch): SettingsPatch {
+  const out: SettingsPatch = { ...patch };
+
+  if (out.open) {
+    const next = { ...out.open };
+    if (typeof next.searchNewTab !== 'boolean') delete next.searchNewTab;
+    if (typeof next.iconNewTab !== 'boolean') delete next.iconNewTab;
+    out.open = next;
+  }
+
+  if (out.search) {
+    const next = { ...out.search };
+    if (typeof next.show !== 'boolean') delete next.show;
+    if (typeof next.showEngineSwitcher !== 'boolean') delete next.showEngineSwitcher;
+    if (typeof next.showHistory !== 'boolean') delete next.showHistory;
+    if (typeof next.width === 'number' && Number.isFinite(next.width)) next.width = clamp(Math.round(next.width), 280, 720);
+    else delete next.width;
+    if (typeof next.height === 'number' && Number.isFinite(next.height)) next.height = clamp(Math.round(next.height), 36, 64);
+    else delete next.height;
+    if (typeof next.radius === 'number' && Number.isFinite(next.radius)) next.radius = clamp(Math.round(next.radius), 0, 32);
+    else delete next.radius;
+    if (typeof next.opacity === 'number' && Number.isFinite(next.opacity)) next.opacity = round2(clamp(next.opacity, 0.15, 1));
+    else delete next.opacity;
+    out.search = next;
+  }
+
+  if (out.icons) {
+    const next = { ...out.icons };
+    if (typeof next.size === 'number' && Number.isFinite(next.size)) next.size = clamp(Math.round(next.size), 32, 96);
+    else delete next.size;
+    if (next.shape && !['rounded', 'circle'].includes(next.shape)) delete next.shape;
+    if (typeof next.radius === 'number' && Number.isFinite(next.radius)) next.radius = clamp(Math.round(next.radius), 0, 32);
+    else delete next.radius;
+    if (typeof next.opacity === 'number' && Number.isFinite(next.opacity)) next.opacity = round2(clamp(next.opacity, 0.2, 1));
+    else delete next.opacity;
+    if (typeof next.gapX === 'number' && Number.isFinite(next.gapX)) next.gapX = clamp(Math.round(next.gapX), 4, 64);
+    else delete next.gapX;
+    if (typeof next.gapY === 'number' && Number.isFinite(next.gapY)) next.gapY = clamp(Math.round(next.gapY), 4, 64);
+    else delete next.gapY;
+    if (typeof next.gapSync !== 'boolean') delete next.gapSync;
+    if (typeof next.showLabel !== 'boolean') delete next.showLabel;
+    if (typeof next.labelSize === 'number' && Number.isFinite(next.labelSize)) next.labelSize = clamp(Math.round(next.labelSize), 10, 20);
+    else delete next.labelSize;
+    if (typeof next.labelColor !== 'string' || !HEX_COLOR.test(next.labelColor)) delete next.labelColor;
+    if (typeof next.maxWidth === 'number' && Number.isFinite(next.maxWidth)) {
+      const unit = next.maxWidthUnit === '%' ? '%' : 'px';
+      next.maxWidth = unit === '%' ? clamp(Math.round(next.maxWidth), 30, 100) : clamp(Math.round(next.maxWidth), 400, 2400);
+    } else {
+      delete next.maxWidth;
+    }
+    if (next.maxWidthUnit && !['px', '%'].includes(next.maxWidthUnit)) delete next.maxWidthUnit;
+    out.icons = next;
+  }
+
+  if (out.clock) {
+    const next = { ...out.clock };
+    for (const key of ['show', 'showMonthDay', 'showWeekday', 'showLunar', 'use24h', 'showSeconds', 'bold'] as const) {
+      if (typeof next[key] !== 'boolean') delete next[key];
+    }
+    if (typeof next.size === 'number' && Number.isFinite(next.size)) next.size = clamp(Math.round(next.size), 44, 120);
+    else delete next.size;
+    if (next.font && !['default', 'harmony', 'serif', 'mono'].includes(next.font)) delete next.font;
+    if (typeof next.color !== 'string' || (next.color !== 'gradient' && !HEX_COLOR.test(next.color))) delete next.color;
+    // 旧版字段在归一化后不再保留
+    delete (next as Record<string, unknown>).showDate;
+    out.clock = next;
+  }
+
+  if (out.wallpaper) {
+    const next = { ...out.wallpaper };
+    if (next.preset && !['snow', 'dawn', 'dusk', 'ocean', 'plain'].includes(next.preset)) delete next.preset;
+    if (typeof next.imageUrl !== 'string') delete next.imageUrl;
+    if (typeof next.overlay === 'number' && Number.isFinite(next.overlay)) next.overlay = clamp(Math.round(next.overlay), 0, 80);
+    else delete next.overlay;
+    if (typeof next.blur === 'number' && Number.isFinite(next.blur)) next.blur = clamp(Math.round(next.blur), 0, 20);
+    else delete next.blur;
+    out.wallpaper = next;
+  }
+
+  if (out.sidebar) {
+    const next = { ...out.sidebar };
+    if (typeof next.show !== 'boolean') delete next.show;
+    if (next.position && !['left', 'right'].includes(next.position)) delete next.position;
+    if (typeof next.autoHide !== 'boolean') delete next.autoHide;
+    if (typeof next.opacity === 'number' && Number.isFinite(next.opacity)) next.opacity = round2(clamp(next.opacity, 0.15, 1));
+    else delete next.opacity;
+    if (typeof next.width === 'number' && Number.isFinite(next.width)) next.width = clamp(Math.round(next.width), 48, 72);
+    else delete next.width;
+    out.sidebar = next;
+  }
+
+  if (out.layout && !['grid', 'list'].includes(out.layout)) delete out.layout;
+  if (out.theme && !['light', 'dark', 'system'].includes(out.theme)) delete out.theme;
+  if (out.accentColor !== undefined && (typeof out.accentColor !== 'string' || !HEX_COLOR.test(out.accentColor))) {
+    delete out.accentColor;
+  }
+  if (out.minimal !== undefined && typeof out.minimal !== 'boolean') delete out.minimal;
+  if (out.showQuote !== undefined && typeof out.showQuote !== 'boolean') delete out.showQuote;
+  if (out.showGroupSwitcher !== undefined && typeof out.showGroupSwitcher !== 'boolean') {
+    delete out.showGroupSwitcher;
+  }
+
+  if (out.groups !== undefined) {
+    if (Array.isArray(out.groups)) {
+      const seen = new Set<string>();
+      const groups: IconGroup[] = [];
+      for (const raw of out.groups) {
+        if (!raw || typeof raw !== 'object') continue;
+        const id = typeof raw.id === 'string' ? raw.id.trim() : '';
+        const name = typeof raw.name === 'string' ? raw.name.trim() : '';
+        if (!id || !name || seen.has(id)) continue;
+        seen.add(id);
+        groups.push({ id: id.slice(0, 64), name: name.slice(0, 30) });
+        if (groups.length >= 20) break;
+      }
+      if (groups.length > 0) out.groups = groups;
+      else delete out.groups;
+    } else {
+      delete out.groups;
+    }
+  }
+
+  if (out.sync && typeof out.sync.intervalMs === 'number' && Number.isFinite(out.sync.intervalMs)) {
+    out.sync = { ...out.sync, intervalMs: clamp(Math.round(out.sync.intervalMs), 10_000, 3_600_000) };
+  }
+  return out;
+}
+
+/** 兼容旧版设置字段（openMode / clock.showDate），转换为当前模型后再合并 */
+export function normalizeLegacySettingsPatch(raw: unknown): SettingsPatch {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const copy = { ...(raw as Record<string, unknown>) };
+  if (copy.openMode !== undefined && copy.open === undefined) {
+    const newTab = copy.openMode === 'newTab';
+    copy.open = { searchNewTab: newTab, iconNewTab: newTab };
+  }
+  const rawClock = copy.clock;
+  if (rawClock && typeof rawClock === 'object' && !Array.isArray(rawClock)) {
+    const clock = { ...(rawClock as Record<string, unknown>) };
+    if (clock.showMonthDay === undefined && clock.showWeekday === undefined && typeof clock.showDate === 'boolean') {
+      clock.showMonthDay = clock.showDate;
+      clock.showWeekday = clock.showDate;
+    }
+    copy.clock = clock;
+  }
+  // 旧版 icons.size 范围 36–72、search.width 420 等均落在新范围内，无需转换
+  return copy as SettingsPatch;
+}
+
+/** 以现有设置为基线合并补丁（嵌套对象逐键合并），前后端共用同一套语义 */
+export function mergeSettings(current: Settings, rawPatch: SettingsPatch): Settings {
+  const patch = sanitizeSettingsPatch(rawPatch);
+  const obj = <T extends object>(v: unknown): Partial<T> =>
+    v && typeof v === 'object' && !Array.isArray(v) ? (v as Partial<T>) : {};
+
+  const next: Settings = {
+    activeEngineId: patch.activeEngineId ?? current.activeEngineId,
+    engines: Array.isArray(patch.engines) && patch.engines.length > 0 ? patch.engines : current.engines,
+    theme: patch.theme ?? current.theme,
+    accentColor: patch.accentColor ?? current.accentColor,
+    layout: patch.layout ?? current.layout,
+    minimal: patch.minimal ?? current.minimal,
+    showQuote: patch.showQuote ?? current.showQuote,
+    showGroupSwitcher: patch.showGroupSwitcher ?? current.showGroupSwitcher ?? true,
+    groups:
+      Array.isArray(patch.groups) && patch.groups.length > 0
+        ? patch.groups
+        : Array.isArray(current.groups) && current.groups.length > 0
+          ? current.groups
+          : DEFAULT_SETTINGS.groups,
+    open: { ...current.open, ...obj<Settings['open']>(patch.open) },
+    search: { ...current.search, ...obj<Settings['search']>(patch.search) },
+    icons: { ...current.icons, ...obj<Settings['icons']>(patch.icons) },
+    clock: { ...current.clock, ...obj<Settings['clock']>(patch.clock) },
+    wallpaper: { ...current.wallpaper, ...obj<Settings['wallpaper']>(patch.wallpaper) },
+    sidebar: { ...current.sidebar, ...obj<Settings['sidebar']>(patch.sidebar) },
+    sync: { ...current.sync, ...obj<Settings['sync']>(patch.sync) },
+  };
+
+  if (patch.webdav !== undefined) {
+    const { password: _password, ...clean } = patch.webdav as Partial<WebDavSettings> & { password?: string };
+    next.webdav = { ...(current.webdav ?? DEFAULT_WEBDAV), ...clean };
+  } else if (current.webdav) {
+    next.webdav = current.webdav;
+  }
+
+  if (!next.engines.some((e) => e.id === next.activeEngineId)) {
+    next.activeEngineId = next.engines[0].id;
+  }
+  return next;
+}
+
+export const NETWORK_SCOPES: NetworkScope[] = ['public', 'lan', 'mesh'];
+
+export function isNetworkScope(v: unknown): v is NetworkScope {
+  return v === 'public' || v === 'lan' || v === 'mesh';
+}
+
+/**
+ * 规范化链接地址：
+ * - 缺少协议时按网络范围补全（外网默认 https://，局域网/组网默认 http://）
+ * - 仅接受 http/https，校验失败返回 null
+ */
+export function normalizeLinkUrl(raw: string, scope: NetworkScope = 'public'): string | null {
+  let text = raw.trim();
+  if (!text) return null;
+  if (text.startsWith('//')) {
+    text = `${scope === 'public' ? 'https:' : 'http:'}${text}`;
+  } else if (!/^[a-zA-Z][a-zA-Z\d+.-]*:\/\//.test(text)) {
+    // 没有 "scheme://" 前缀时按范围补全（nas.local:5000 这类 host:port 也能正确识别）
+    text = `${scope === 'public' ? 'https://' : 'http://'}${text}`;
+  }
+  try {
+    const u = new URL(text);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    if (!u.hostname) return null;
+    const href = u.href;
+    const keepSlash = /\/$/.test(text) || Boolean(u.search) || Boolean(u.hash);
+    if (!keepSlash && u.pathname === '/') return href.slice(0, -1);
+    return href;
+  } catch {
+    return null;
+  }
+}
+
+/** 根据主机名推断网络范围（用于编辑旧数据时的默认归类） */
+export function detectNetworkScope(url: string): NetworkScope {
+  const text = url.trim();
+  if (!text) return 'public';
+  let host = '';
+  try {
+    host = new URL(/^[a-zA-Z][a-zA-Z\d+.-]*:\/\//.test(text) ? text : `http://${text}`).hostname.toLowerCase();
+  } catch {
+    return 'public';
+  }
+  host = host.replace(/^\[|\]$/g, '');
+  if (host === 'localhost' || host.endsWith('.local') || host.endsWith('.lan') || host.endsWith('.home')) return 'lan';
+  // Tailscale MagicDNS 或 CGNAT 100.64.0.0/10
+  if (host.endsWith('.ts.net') || host.endsWith('.tailscale.net')) return 'mesh';
+  const v4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    if (a === 100 && b >= 64 && b <= 127) return 'mesh';
+    if (a === 10 || a === 192 && b === 168 || a === 172 && b >= 16 && b <= 31 || a === 169 && b === 254) return 'lan';
+    return 'public';
+  }
+  // Tailscale IPv6 fd7a:115c:a1e0::/48；ULA / 链路本地视为内网
+  if (host.startsWith('fd7a:115c:a1e0:')) return 'mesh';
+  if (host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe80:')) return 'lan';
+  return 'public';
+}
+
+/** 清洗多范围地址表：丢弃空值与非法地址，按各范围规则补全协议 */
+export function normalizeNodeUrls(input: unknown): NodeUrls | undefined {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return undefined;
+  const source = input as Record<string, unknown>;
+  const out: NodeUrls = {};
+  for (const scope of NETWORK_SCOPES) {
+    const raw = source[scope];
+    if (typeof raw !== 'string' || !raw.trim()) continue;
+    const normalized = normalizeLinkUrl(raw, scope);
+    if (normalized) out[scope] = normalized;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/** 把主地址写入其所属范围，返回完整地址表（没有任何地址时为 undefined） */
+export function withPrimaryUrl(
+  urls: NodeUrls | undefined,
+  url: string | undefined,
+  network: NetworkScope | undefined,
+): NodeUrls | undefined {
+  const next: NodeUrls = { ...(urls ?? {}) };
+  if (url) next[network ?? detectNetworkScope(url)] = url;
+  return Object.keys(next).length > 0 ? next : undefined;
+}
+
+/** 解析图标可用的地址（按外网 → 局域网 → 组网排序）；主地址与同范围项冲突时以主地址为准 */
+export function resolveNodeAddresses(
+  node: Pick<Node, 'url' | 'network' | 'urls'>,
+): Array<{ scope: NetworkScope; url: string }> {
+  const map = new Map<NetworkScope, string>();
+  for (const scope of NETWORK_SCOPES) {
+    const value = node.urls?.[scope];
+    if (typeof value === 'string' && value.trim()) map.set(scope, value.trim());
+  }
+  if (node.url) {
+    map.set(node.network ?? detectNetworkScope(node.url), node.url);
+  }
+  return NETWORK_SCOPES.filter((scope) => map.has(scope)).map((scope) => ({ scope, url: map.get(scope)! }));
+}
+
+/** 比较 HLC，返回负数 a<b、0 相等、正数 a>b */
+export function cmpHlc(a: HLC, b: HLC): number {
+  if (a.p !== b.p) return a.p - b.p;
+  if (a.c !== b.c) return a.c - b.c;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+export function newId(): string {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
+    return crypto.randomUUID();
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export * from './merge-engine';

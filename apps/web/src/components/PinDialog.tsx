@@ -1,0 +1,208 @@
+import { useEffect, useState } from 'react';
+import { X } from 'lucide-react';
+import {
+  normalizeLinkUrl,
+  type Discovery,
+  type IconType,
+  type NetworkScope,
+} from '@roamtab/shared';
+import { useAppStore } from '../store/useAppStore';
+import { Modal } from './Modal';
+import { BUILTIN_ICON_KEYS, BuiltinIcon } from './BuiltinIcon';
+import { AddressScopeField } from './AddressScope';
+
+interface Props {
+  discovery: Discovery | null;
+  onClose: () => void;
+}
+
+const INPUT =
+  'mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-[15px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-accent focus:ring-4 focus:ring-accent-ring sm:text-sm';
+const LABEL = 'block text-[13px] font-medium text-slate-600';
+
+function portLabel(d: Discovery): string {
+  if (!d.ports.length) return '无端口';
+  return d.ports
+    .map((p) => (p.public ? `${p.public}→${p.private}/${p.type}` : `${p.private}/${p.type}`))
+    .join(', ');
+}
+
+export function PinDialog({ discovery, onClose }: Props) {
+  const { pinDiscovery, error, clearError } = useAppStore();
+  const activeGroupId = useAppStore((s) => s.activeGroupId);
+  const [name, setName] = useState('');
+  const [url, setUrl] = useState('');
+  const [scope, setScope] = useState<NetworkScope>('public');
+  const [iconType, setIconType] = useState<IconType>('builtin');
+  const [iconName, setIconName] = useState('');
+  const [iconUrl, setIconUrl] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [urlInvalid, setUrlInvalid] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!discovery) return;
+    clearError();
+    setFormError(null);
+    setUrlInvalid(false);
+    setName(discovery.name);
+    setUrl('');
+    setScope('public');
+    setIconType('builtin');
+    setIconName('');
+    setIconUrl('');
+  }, [discovery, clearError]);
+
+  if (!discovery) return null;
+
+  const previewUrl = normalizeLinkUrl(url, scope) ?? undefined;
+
+  const submit = async () => {
+    if (saving) return;
+    const normalized = normalizeLinkUrl(url, scope);
+    if (!normalized) {
+      setUrlInvalid(true);
+      setFormError('请输入有效的访问地址，例如 http://192.168.1.10:8096 或 https://nas.example.com');
+      return;
+    }
+    setSaving(true);
+    setFormError(null);
+    const ok = await pinDiscovery(discovery.containerId, {
+      name: name.trim() || undefined,
+      url: normalized,
+      network: scope,
+      groupId: activeGroupId,
+      iconType,
+      iconName: iconName.trim() || undefined,
+      iconUrl: iconUrl.trim() || undefined,
+    });
+    setSaving(false);
+    if (ok) onClose();
+  };
+
+  const shownError = formError ?? error;
+
+  return (
+    <Modal open={!!discovery} onClose={onClose} labelledBy="pin-dialog-title">
+      <div className="relative">
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="关闭"
+          className="absolute -right-1 -top-1 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-slate-100/80 text-slate-500 transition hover:bg-slate-200/80 hover:text-slate-700 active:scale-90"
+        >
+          <X size={18} />
+        </button>
+        <div className="mb-4 flex items-start justify-between gap-3 pr-9">
+          <div className="min-w-0">
+            <h2 id="pin-dialog-title" className="text-[19px] font-semibold tracking-tight text-slate-900">
+              固定为图标
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-slate-500">
+              容器 <span className="font-medium text-slate-700">{discovery.name}</span> · 端口 {portLabel(discovery)}
+            </p>
+          </div>
+          <div className="flex shrink-0 flex-col items-center gap-1.5">
+            <BuiltinIcon
+              name={name || discovery.name}
+              iconName={iconName}
+              iconType={iconType}
+              iconUrl={iconUrl}
+              siteUrl={previewUrl}
+              size={44}
+              radius={13}
+            />
+            <span className="text-[10px] leading-none text-slate-400">预览</span>
+          </div>
+        </div>
+
+        <div className="mb-4 mt-4">
+          <label className={`mb-3 ${LABEL}`}>
+            名称
+            <input value={name} onChange={(e) => setName(e.target.value)} autoFocus className={INPUT} />
+          </label>
+
+          <AddressScopeField
+            scope={scope}
+            onScopeChange={(next) => {
+              setScope(next);
+              setUrlInvalid(false);
+              setFormError(null);
+            }}
+            url={url}
+            onUrlChange={(next) => {
+              setUrl(next);
+              setUrlInvalid(false);
+              setFormError(null);
+            }}
+            invalid={urlInvalid}
+          />
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className={LABEL}>
+              图标来源
+              <select value={iconType} onChange={(e) => setIconType(e.target.value as IconType)} className={INPUT}>
+                <option value="builtin">内置 / 首字母</option>
+                <option value="favicon">外部 favicon</option>
+              </select>
+            </label>
+            {iconType === 'builtin' ? (
+              <label className={LABEL}>
+                内置图标名
+                <input
+                  value={iconName}
+                  onChange={(e) => setIconName(e.target.value)}
+                  list="pin-builtin-icon-options"
+                  placeholder="留空则用首字母"
+                  className={INPUT}
+                />
+                <datalist id="pin-builtin-icon-options">
+                  {BUILTIN_ICON_KEYS.map((k) => (
+                    <option key={k} value={k} />
+                  ))}
+                </datalist>
+              </label>
+            ) : (
+              <label className={LABEL}>
+                favicon URL
+                <input
+                  value={iconUrl}
+                  onChange={(e) => setIconUrl(e.target.value)}
+                  placeholder="留空自动用站点 favicon"
+                  className={INPUT}
+                />
+              </label>
+            )}
+          </div>
+          <p className="mt-2 text-[11px] leading-relaxed text-slate-400">
+            反代路径由你的 NAS 规则决定，请填写完整可访问地址；未写协议时会按所选网络范围自动补全。
+          </p>
+        </div>
+
+        {shownError && (
+          <div role="alert" className="mb-3 rounded-xl bg-red-50 px-3.5 py-2.5 text-[13px] text-red-600 ring-1 ring-red-100">
+            {shownError}
+          </div>
+        )}
+
+        <div className="mt-1 flex items-center gap-2.5 border-t border-slate-100 pt-3.5">
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-11 flex-1 rounded-xl bg-slate-100 px-4 text-sm font-medium text-slate-600 transition hover:bg-slate-200/70 active:scale-[0.98] sm:h-10 sm:flex-none sm:bg-transparent sm:hover:bg-slate-100"
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            onClick={() => void submit()}
+            disabled={saving}
+            className="h-11 flex-1 rounded-xl bg-accent px-5 text-sm font-medium text-white shadow-[0_8px_20px_-10px_var(--accent)] transition hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none sm:h-10 sm:flex-none"
+          >
+            {saving ? '固定中…' : '固定'}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}

@@ -1,0 +1,47 @@
+FROM node:22-slim AS build
+
+# APT 源可覆盖（构建机直连 deb.debian.org 很慢时用镜像源加速）
+ARG APT_MIRROR=mirrors.aliyun.com
+
+WORKDIR /app
+RUN sed -i "s|deb.debian.org|${APT_MIRROR}|g" /etc/apt/sources.list.d/debian.sources 2>/dev/null || \
+      sed -i "s|deb.debian.org|${APT_MIRROR}|g" /etc/apt/sources.list
+RUN npm install -g pnpm@12.30.1
+
+# 原生模块（better-sqlite3 / esbuild）需要编译工具链
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
+    python3 make g++ \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
+COPY apps/server/package.json apps/server/
+COPY apps/web/package.json apps/web/
+COPY packages/shared/package.json packages/shared/
+RUN pnpm install --frozen-lockfile
+
+COPY . .
+RUN pnpm -r build
+
+# ---------- 运行阶段 ----------
+FROM node:22-slim AS runtime
+
+WORKDIR /app
+ENV NODE_ENV=production \
+    PORT=3001 \
+    HOST=0.0.0.0 \
+    DB_PATH=/app/data/roamtab.db
+
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/apps/server/node_modules ./apps/server/node_modules
+COPY --from=build /app/apps/server/package.json ./apps/server/package.json
+COPY --from=build /app/apps/server/dist ./apps/server/dist
+COPY --from=build /app/apps/web/dist ./apps/web/dist
+COPY --from=build /app/packages/shared ./packages/shared
+COPY --from=build /app/package.json /app/pnpm-workspace.yaml /app/tsconfig.base.json ./
+
+RUN mkdir -p /app/data
+VOLUME ["/app/data"]
+EXPOSE 3001
+
+WORKDIR /app/apps/server
+CMD ["node", "dist/index.js"]

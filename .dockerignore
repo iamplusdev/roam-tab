@@ -1,0 +1,23 @@
+# 依赖与构建产物（构建阶段会在容器内重新安装）
+node_modules
+**/node_modules
+apps/web/dist
+apps/server/dist
+
+# 运行时数据（由数据卷提供）
+data
+apps/server/data
+
+# 本地开发文件与文档
+.git
+.workbuddy
+docs
+assets
+*.miora
+*.log
+
+# Docker 相关文件（不进入应用镜像构建上下文）
+Dockerfile
+.dockerignore
+docker-compose.yml
+docker-proxy

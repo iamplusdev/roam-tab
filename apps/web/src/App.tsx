@@ -1,0 +1,206 @@
+import { useEffect, useState } from 'react';
+import { FolderPlus, Settings, X } from 'lucide-react';
+import { Backdrop } from './components/Backdrop';
+import { Clock } from './components/Clock';
+import { SearchBar } from './components/SearchBar';
+import { IconGrid } from './components/IconGrid';
+import { SideRail } from './components/SideRail';
+import { SettingsDialog, type SettingsSection } from './components/SettingsDialog';
+import { Quote } from './components/Quote';
+import { useAppStore } from './store/useAppStore';
+
+/** 把主题色（#rrggbb）转成半透明色，生成浅底/描边等派生 CSS 变量 */
+function hexToRgba(hex: string, alpha: number): string | null {
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return null;
+  let h = m[1];
+  if (h.length === 3) h = h.split('').map((c) => c + c).join('');
+  const n = parseInt(h, 16);
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+}
+
+const SECTION_IDS: SettingsSection[] = [
+  'open',
+  'search',
+  'icons',
+  'clock',
+  'appearance',
+  'layout',
+  'sidebar',
+  'docker',
+  'backup',
+  'reset',
+  'about',
+];
+
+export default function App() {
+  const { load, loading, error, clearError, nodes, syncNow, refreshSync, settings } = useAppStore();
+  const [settingsOpen, setSettingsOpen] = useState(
+    () => window.location.hash === '#settings' || window.location.hash === '#dock',
+  );
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>(() =>
+    window.location.hash === '#dock' ? 'docker' : 'open',
+  );
+  const showSidebar = settings.sidebar.show;
+  const sidebarLeft = settings.sidebar.position === 'left';
+  // 侧边栏只占桌面/平板横向空间的留白，移动端隐藏侧栏并使用右上角快捷入口
+  const sidePad = showSidebar ? (sidebarLeft ? 'md:pl-20' : 'md:pr-20') : '';
+
+  useEffect(() => {
+    void load();
+    void refreshSync();
+  }, [load, refreshSync]);
+
+  // 主题：light / dark / system；system 跟随系统并监听切换
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const apply = () => {
+      const dark = settings.theme === 'dark' || (settings.theme === 'system' && mq.matches);
+      document.documentElement.classList.toggle('dark', dark);
+    };
+    apply();
+    if (settings.theme !== 'system') return;
+    mq.addEventListener('change', apply);
+    return () => mq.removeEventListener('change', apply);
+  }, [settings.theme]);
+
+  // 主题色写入 CSS 变量，供 bg-accent / text-accent / 浅色选中底等使用
+  useEffect(() => {
+    const root = document.documentElement.style;
+    root.setProperty('--accent', settings.accentColor);
+    root.setProperty('--accent-soft', hexToRgba(settings.accentColor, 0.12) ?? 'rgba(47,124,246,0.12)');
+    root.setProperty('--accent-ring', hexToRgba(settings.accentColor, 0.24) ?? 'rgba(47,124,246,0.24)');
+  }, [settings.accentColor]);
+
+  useEffect(() => {
+    const showSettings = (section?: SettingsSection) => {
+      setSettingsSection(section ?? 'open');
+      setSettingsOpen(true);
+    };
+    const onOpenSettings = (e: Event) => {
+      const detail = (e as CustomEvent<{ section?: SettingsSection } | undefined>).detail;
+      const section = detail?.section && SECTION_IDS.includes(detail.section) ? detail.section : 'open';
+      showSettings(section);
+    };
+    const onOpenDock = () => showSettings('docker');
+    const onOnline = () => {
+      if (useAppStore.getState().syncStatus?.enabled) void syncNow();
+    };
+    window.addEventListener('roamtab:open-settings', onOpenSettings);
+    window.addEventListener('roamtab:open-dock', onOpenDock);
+    window.addEventListener('online', onOnline);
+    return () => {
+      window.removeEventListener('roamtab:open-settings', onOpenSettings);
+      window.removeEventListener('roamtab:open-dock', onOpenDock);
+      window.removeEventListener('online', onOnline);
+    };
+  }, [syncNow]);
+
+  const closeSettings = () => {
+    setSettingsOpen(false);
+    if (window.location.hash === '#settings' || window.location.hash === '#dock') {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+  };
+
+  return (
+    <div className="relative min-h-[100dvh] overflow-x-hidden font-sans text-white">
+      <Backdrop />
+      {showSidebar && <SideRail />}
+
+      <main
+        className={`mx-auto flex min-h-[100dvh] max-w-[1400px] flex-col items-center px-3 pb-[calc(5.5rem+env(safe-area-inset-bottom))] pt-[max(1.25rem,env(safe-area-inset-top))] sm:px-6 sm:pb-28 sm:pt-[9vh] ${sidePad}`}
+      >
+        <Clock />
+
+        {settings.search.show && (
+          <div className="mt-4 flex w-full justify-center sm:mt-7">
+            <SearchBar />
+          </div>
+        )}
+
+        {/* 全局错误提示：不遮挡主界面，可手动关闭，后续任意成功操作也会清除 */}
+        {error && (
+          <div
+            role="alert"
+            className="mt-5 flex w-full max-w-[560px] items-start justify-between gap-3 rounded-2xl border border-red-300/40 bg-red-500/25 px-4 py-2.5 text-sm text-white shadow-lg backdrop-blur-xl"
+          >
+            <span className="min-w-0 break-words">{error}</span>
+            <button
+              type="button"
+              onClick={clearError}
+              aria-label="关闭错误提示"
+              className="shrink-0 rounded-md p-0.5 text-white/80 transition hover:bg-white/20 hover:text-white"
+            >
+              <X size={15} />
+            </button>
+          </div>
+        )}
+
+        {!settings.minimal && (
+          <div className="mt-6 w-full sm:mt-10">
+            {loading && nodes.length === 0 ? (
+              <div className="flex items-center justify-center gap-2 py-12 text-sm text-white/70">
+                <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/25 border-t-white" />
+                加载中…
+              </div>
+            ) : (
+              <>
+                {nodes.length === 0 && (
+                  <div className="mb-5 text-center text-sm text-white/70">还没有图标，点击「添加图标」开始</div>
+                )}
+                <IconGrid />
+              </>
+            )}
+          </div>
+        )}
+
+        {settings.showQuote && <Quote />}
+      </main>
+
+      {/* 移动端快捷入口：侧栏在窄屏隐藏，右上角以玻璃胶囊收纳「添加分组 / 设置」 */}
+      <div className="fixed right-3 top-[max(0.75rem,env(safe-area-inset-top))] z-30 flex items-center rounded-full border border-white/40 bg-slate-900/25 p-1 shadow-[0_10px_28px_-12px_rgba(6,24,48,0.65),inset_0_1px_0_rgba(255,255,255,0.18)] backdrop-blur-xl md:hidden">
+        <button
+          type="button"
+          aria-label="添加分组"
+          title="添加分组"
+          onClick={() => window.dispatchEvent(new CustomEvent('roamtab:add-group'))}
+          className="flex h-9 w-9 items-center justify-center rounded-full text-white/95 transition active:scale-90 active:bg-white/15"
+        >
+          <FolderPlus size={17} strokeWidth={1.9} className="drop-shadow-[0_1px_3px_rgba(8,30,55,0.45)]" />
+        </button>
+        <span aria-hidden className="mx-0.5 h-4 w-px bg-white/25" />
+        <button
+          type="button"
+          aria-label="打开设置"
+          title="设置"
+          onClick={() => {
+            setSettingsSection('open');
+            setSettingsOpen(true);
+          }}
+          className="flex h-9 w-9 items-center justify-center rounded-full text-white/95 transition active:scale-90 active:bg-white/15"
+        >
+          <Settings size={17} strokeWidth={1.9} className="drop-shadow-[0_1px_3px_rgba(8,30,55,0.45)]" />
+        </button>
+      </div>
+
+      {/* 侧边栏隐藏时保留一个轻量设置入口（仅桌面端；移动端使用右上角入口） */}
+      {!showSidebar && (
+        <button
+          type="button"
+          onClick={() => {
+            setSettingsSection('open');
+            setSettingsOpen(true);
+          }}
+          aria-label="打开设置"
+          title="设置"
+          className="fixed bottom-5 right-5 z-30 hidden h-10 w-10 items-center justify-center rounded-full border border-white/50 bg-white/30 text-white shadow-lg backdrop-blur-xl transition hover:bg-white/50 md:flex"
+        >
+          <Settings size={17} />
+        </button>
+      )}
+
+      <SettingsDialog open={settingsOpen} initialSection={settingsSection} onClose={closeSettings} />
+    </div>
+  );
+}

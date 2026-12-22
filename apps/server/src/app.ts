@@ -1,0 +1,136 @@
+import Fastify, { type FastifyInstance } from 'fastify';
+import cors from '@fastify/cors';
+import fastifyStatic from '@fastify/static';
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createDb } from './db/index.js';
+import { migrations } from './db/migrations.js';
+import { HlcGenerator } from './hlc.js';
+import { NodeService } from './services/node-service.js';
+import { ScanService } from './services/scan-service.js';
+import { SyncService } from './services/sync-service.js';
+import { registerApi } from './routes/api.js';
+import { seedIfEmpty } from './seed.js';
+import { HttpError } from './http-error.js';
+
+export interface BuildAppOptions {
+  dbPath?: string;
+  basePath?: string;
+  webDistDir?: string;
+  dev?: boolean;
+}
+
+export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInstance> {
+  const moduleDir = dirname(fileURLToPath(import.meta.url));
+  const {
+    dbPath = process.env.DB_PATH ?? './data/roamtab.db',
+    basePath = normalizeBasePath(process.env.ROAMTAB_BASE_PATH ?? '/'),
+    webDistDir = resolve(moduleDir, '../../web/dist'),
+    dev = process.env.NODE_ENV !== 'production',
+  } = opts;
+
+  const app = Fastify({
+    logger: { level: process.env.LOG_LEVEL ?? 'info' },
+    trustProxy: true, // 反代后取真实客户端 IP
+  });
+
+  // 容忍空的 JSON 请求体（如 DELETE 或无需 body 的 POST），避免 400 EMPTY_JSON_BODY
+  app.removeContentTypeParser('application/json');
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (_request, body, done) => {
+    const text = typeof body === 'string' ? body : body.toString('utf8');
+    if (!text || !text.trim()) {
+      done(null, {});
+      return;
+    }
+    try {
+      done(null, JSON.parse(text));
+    } catch {
+      done(new HttpError(400, '请求体不是合法的 JSON'), undefined);
+    }
+  });
+
+  // 统一错误响应格式 { error }
+  app.setErrorHandler((error, request, reply) => {
+    const raw = error as { statusCode?: unknown; message?: string } | HttpError;
+    const statusCode =
+      error instanceof HttpError
+        ? error.statusCode
+        : typeof raw.statusCode === 'number'
+          ? raw.statusCode
+          : 500;
+    if (statusCode >= 500) {
+      request.log.error({ err: error }, 'unhandled error');
+    }
+    const message = statusCode >= 500 ? '服务器内部错误' : raw.message || '请求失败';
+    void reply.code(statusCode).send({ error: message });
+  });
+
+  // 迁移
+  const { db, sqlite } = createDb(dbPath);
+  sqlite.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at INTEGER NOT NULL);`);
+  const applied = new Set(
+    (sqlite.prepare('SELECT version FROM schema_migrations').all() as Array<{ version: string }>).map(
+      (r) => r.version,
+    ),
+  );
+  for (const m of migrations) {
+    if (applied.has(m.version)) continue;
+    app.log.info(`applying migration ${m.version}`);
+    sqlite.transaction(() => {
+      sqlite.exec(m.sql);
+      sqlite.prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)').run(m.version, Date.now());
+    })();
+  }
+
+  const hlc = new HlcGenerator(sqlite);
+  seedIfEmpty(sqlite, hlc);
+
+  const nodeService = new NodeService(db, hlc);
+  const scanService = new ScanService(db, process.env.ROAMTAB_DOCKER_PROXY_URL ?? null);
+  const syncService = new SyncService(db, hlc);
+
+  app.addHook('onClose', async () => {
+    syncService.stopAutoSync();
+    sqlite.close();
+  });
+
+  if (dev) {
+    await app.register(cors, { origin: true });
+  }
+
+  await registerApi(app, { db, nodeService, scanService, syncService, basePath });
+
+  // 启动自动同步轮询（WebDAV 未启用时自动跳过）
+  syncService.startAutoSync();
+
+  // 健康检查
+  app.get(`${basePath}/api/health`, async () => ({ ok: true, ts: Date.now() }));
+
+  // 生产：托管前端构建产物 + SPA fallback
+  const dist = resolve(webDistDir);
+  if (!dev && existsSync(dist)) {
+    await app.register(fastifyStatic, {
+      root: dist,
+      prefix: basePath || '/',
+      wildcard: true,
+    });
+    app.setNotFoundHandler((request, reply) => {
+      const apiPrefix = `${basePath}/api/`;
+      if (request.url.startsWith(apiPrefix) || request.url.startsWith('/api/')) {
+        return reply.code(404).send({ error: 'not found' });
+      }
+      return reply.type('text/html').sendFile('index.html');
+    });
+  } else if (!dev) {
+    app.log.warn(`web dist not found at ${dist}; serving API only`);
+  }
+
+  return app;
+}
+
+function normalizeBasePath(input: string): string {
+  if (!input || input === '/') return '';
+  const trimmed = input.replace(/^\/+|\/+$/g, '');
+  return `/${trimmed}`;
+}

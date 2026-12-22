@@ -1,0 +1,36 @@
+services:
+  roamtab:
+    build: .
+    image: roamtab:local
+    container_name: roamtab
+    restart: unless-stopped
+    ports:
+      # 直接映射；上线时建议只监听内网并交给反向代理
+      - "${ROAMTAB_PORT:-3001}:3001"
+    volumes:
+      # 默认使用命名卷（避免把 SQLite 放在网络/跨系统挂载上，WAL 模式更可靠）
+      # 想让数据落在宿主机目录：ROAMTAB_DATA_DIR=/path/to/data docker compose up -d
+      - ${ROAMTAB_DATA_DIR:-roamtab-data}:/app/data
+    environment:
+      - NODE_ENV=production
+      - PORT=3001
+      - DB_PATH=/app/data/roamtab.db
+      - ROAMTAB_BASE_PATH=/
+      - ROAMTAB_DOCKER_PROXY_URL=http://docker-socket-proxy:2375
+      - LOG_LEVEL=info
+    depends_on:
+      - docker-socket-proxy
+
+  # 极简只读代理：默认拒绝，仅放行 GET /containers/json
+  # 不映射主机端口，只挂在 compose 内网供 RoamTab 访问；docker.sock 只读挂载
+  docker-socket-proxy:
+    build: ./docker-proxy
+    image: roamtab-docker-proxy:local
+    container_name: roamtab-docker-proxy
+    restart: unless-stopped
+    read_only: true
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+volumes:
+  roamtab-data:

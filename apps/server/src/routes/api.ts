@@ -1,0 +1,347 @@
+import type { FastifyInstance } from 'fastify';
+import { desc, eq, inArray } from 'drizzle-orm';
+import type { DB } from '../db/index.js';
+import { settings, syncState, conflictLog, backups } from '../db/schema.js';
+import { NodeService } from '../services/node-service.js';
+import { ScanService } from '../services/scan-service.js';
+import { SyncService } from '../services/sync-service.js';
+import { HttpError } from '../http-error.js';
+import {
+  DEFAULT_SETTINGS,
+  isNetworkScope,
+  mergeSettings,
+  normalizeLegacySettingsPatch,
+  type Node,
+  type Settings,
+  type ExportBundle,
+  type WebDavSettings,
+  type BackupPayload,
+  type BackupSummary,
+} from '@roamtab/shared';
+
+export interface ApiOptions {
+  db: DB;
+  nodeService: NodeService;
+  scanService: ScanService;
+  syncService: SyncService;
+  basePath: string;
+}
+
+/** 去掉任何密码字段，保证 API 响应与导出文件不携带明文密码 */
+function publicSettings(s: Settings): Settings {
+  if (!s.webdav) return s;
+  const wd = s.webdav as WebDavSettings & { password?: string };
+  const { password: _password, ...rest } = wd;
+  return { ...s, webdav: rest };
+}
+
+/** 兼容旧版设置字段后再合并（新模型合并逻辑在 @roamtab/shared 中与前端共用） */
+function mergeSettingsCompat(current: Settings, rawPatch: unknown): Settings {
+  return mergeSettings(current, normalizeLegacySettingsPatch(rawPatch));
+}
+
+export async function registerApi(app: FastifyInstance, opts: ApiOptions) {
+  const { db, nodeService, scanService, syncService, basePath } = opts;
+  const prefix = `${basePath}/api`.replace(/\/+/g, '/');
+
+  function readSettings(): Settings {
+    const row = db.select().from(settings).where(eq(settings.key, 'main')).get();
+    if (!row) return { ...DEFAULT_SETTINGS };
+    try {
+      const stored = JSON.parse(row.valueJson) as unknown;
+      return mergeSettingsCompat(DEFAULT_SETTINGS, stored);
+    } catch {
+      return { ...DEFAULT_SETTINGS };
+    }
+  }
+
+  function persistSettings(next: Settings): void {
+    const valueJson = JSON.stringify(next);
+    db.insert(settings)
+      .values({ key: 'main', valueJson })
+      .onConflictDoUpdate({ target: settings.key, set: { valueJson } })
+      .run();
+  }
+
+  // ---------- settings ----------
+  app.get(`${prefix}/settings`, async () => publicSettings(readSettings()));
+
+  app.put(`${prefix}/settings`, async (request) => {
+    const raw = (request.body ?? {}) as Record<string, unknown>;
+    const rawWebdav = raw.webdav as { password?: string } | undefined;
+    const password = (raw.webdavPassword as string | undefined) ?? rawWebdav?.password;
+    if (typeof password === 'string' && password.length > 0) {
+      db.insert(syncState)
+        .values({ key: 'webdav_password', etag: password })
+        .onConflictDoUpdate({ target: syncState.key, set: { etag: password } })
+        .run();
+    }
+
+    const merged = mergeSettingsCompat(readSettings(), raw);
+    persistSettings(merged);
+    // 同步配置可能变化：重新安排自动同步定时器（启用即生效、停用即取消）
+    syncService.startAutoSync();
+    return publicSettings(merged);
+  });
+
+  // ---------- nodes ----------
+  app.get(`${prefix}/nodes`, async () => nodeService.list());
+  app.get(`${prefix}/nodes/:id`, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const node = nodeService.get(id);
+    if (!node || node.deleted) return reply.code(404).send({ error: '节点不存在' });
+    return node;
+  });
+
+  app.post(`${prefix}/nodes`, async (request, reply) => {
+    const body = (request.body ?? {}) as Partial<Node> & { name: string; type: Node['type'] };
+    const node = nodeService.create(body);
+    reply.code(201);
+    return node;
+  });
+
+  app.patch(`${prefix}/nodes/:id`, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as Partial<Node> & Record<string, unknown>;
+    const node = nodeService.update(id, body);
+    if (!node) return reply.code(404).send({ error: '节点不存在' });
+    return node;
+  });
+
+  app.delete(`${prefix}/nodes/:id`, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const ok = nodeService.remove(id);
+    if (!ok) return reply.code(404).send({ error: '节点不存在' });
+    return { ok: true };
+  });
+
+  app.post(`${prefix}/nodes/reorder`, async (request) => {
+    const body = (request.body ?? {}) as { items: Array<{ id: string; parentId: string | null; orderIndex: number }> };
+    if (!Array.isArray(body.items)) throw new HttpError(400, 'items 必须为数组');
+    return nodeService.reorder(body.items);
+  });
+
+  // 把根级图标拖拽到其他分组
+  app.post(`${prefix}/nodes/:id/group`, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as { groupId?: unknown };
+    if (typeof body.groupId !== 'string' || !body.groupId.trim()) {
+      return reply.code(400).send({ error: 'groupId 必须为非空字符串' });
+    }
+    const nodes = nodeService.moveToGroup(id, body.groupId);
+    return { nodes };
+  });
+
+  // 释放分组：拆解文件夹，把子图标放回根级网格
+  app.post(`${prefix}/nodes/:id/ungroup`, async (request) => {
+    const { id } = request.params as { id: string };
+    const nodes = nodeService.ungroup(id);
+    return { nodes };
+  });
+
+  // 两个根级链接合并为文件夹（拖拽成组）
+  app.post(`${prefix}/nodes/group`, async (request, reply) => {
+    const body = (request.body ?? {}) as { sourceId?: string; targetId?: string; name?: string };
+    if (!body.sourceId || !body.targetId) throw new HttpError(400, '缺少 sourceId 或 targetId');
+    const result = nodeService.groupNodes(body.sourceId, body.targetId, body.name);
+    reply.code(201);
+    return result;
+  });
+
+  // ---------- export / import ----------
+  app.get(`${prefix}/export`, async (_request, reply) => {
+    const bundle: ExportBundle = {
+      schemaVersion: 1,
+      exportedAt: Date.now(),
+      nodes: nodeService.list(),
+      settings: publicSettings(readSettings()),
+    };
+    reply.header('Content-Disposition', 'attachment; filename="roamtab-export.json"');
+    return bundle;
+  });
+
+  app.post(`${prefix}/import`, async (request, reply) => {
+    const body = (request.body ?? {}) as ExportBundle;
+    if (!body || body.schemaVersion !== 1 || !Array.isArray(body.nodes)) {
+      return reply.code(400).send({ error: '导入文件格式不正确' });
+    }
+    let imported = 0;
+    let skipped = 0;
+    for (const node of body.nodes) {
+      if (!node || typeof node.id !== 'string' || !node.id) {
+        skipped++;
+        continue;
+      }
+      if (nodeService.get(node.id)) {
+        skipped++;
+        continue;
+      }
+      if (node.type !== 'link' && node.type !== 'folder') {
+        skipped++;
+        continue;
+      }
+      try {
+        nodeService.create({
+          ...node,
+          parentId: null, // 导入后统一挂到根级，避免依赖文件中已被跳过/不存在的父节点
+          orderIndex: undefined,
+        });
+        imported++;
+      } catch {
+        skipped++;
+      }
+    }
+    if (body.settings) {
+      const merged = mergeSettingsCompat(readSettings(), body.settings);
+      persistSettings(merged);
+      syncService.startAutoSync();
+    }
+    return { imported, skipped, total: body.nodes.length };
+  });
+
+  // ---------- 本地备份快照（立即备份 / 历史恢复） ----------
+  const toSummary = (row: { id: string; createdAt: number; nodeCount: number }): BackupSummary => ({
+    id: row.id,
+    createdAt: row.createdAt,
+    nodeCount: row.nodeCount,
+  });
+
+  app.get(`${prefix}/backups`, async () =>
+    db
+      .select({ id: backups.id, createdAt: backups.createdAt, nodeCount: backups.nodeCount })
+      .from(backups)
+      .orderBy(desc(backups.createdAt))
+      .all()
+      .map(toSummary),
+  );
+
+  app.post(`${prefix}/backups`, async (_request, reply) => {
+    const payload: BackupPayload = {
+      nodes: nodeService.list(),
+      settings: publicSettings(readSettings()),
+    };
+    const id = crypto.randomUUID();
+    const createdAt = Date.now();
+    db.insert(backups)
+      .values({
+        id,
+        createdAt,
+        nodeCount: payload.nodes.length,
+        payloadJson: JSON.stringify(payload),
+      })
+      .run();
+    // 仅保留最近 20 份快照，避免 SQLite 无限增长
+    const stale = db
+      .select({ id: backups.id })
+      .from(backups)
+      .orderBy(desc(backups.createdAt))
+      .all()
+      .slice(20);
+    if (stale.length > 0) {
+      db.delete(backups)
+        .where(
+          inArray(
+            backups.id,
+            stale.map((b) => b.id),
+          ),
+        )
+        .run();
+    }
+    reply.code(201);
+    return toSummary({ id, createdAt, nodeCount: payload.nodes.length });
+  });
+
+  app.delete(`${prefix}/backups/:id`, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const row = db.select().from(backups).where(eq(backups.id, id)).get();
+    if (!row) return reply.code(404).send({ error: '备份不存在' });
+    db.delete(backups).where(eq(backups.id, id)).run();
+    return { ok: true };
+  });
+
+  app.post(`${prefix}/backups/:id/restore`, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const row = db.select().from(backups).where(eq(backups.id, id)).get();
+    if (!row) return reply.code(404).send({ error: '备份不存在' });
+    let payload: BackupPayload;
+    try {
+      payload = JSON.parse(row.payloadJson) as BackupPayload;
+    } catch {
+      return reply.code(400).send({ error: '备份数据已损坏' });
+    }
+    if (!payload || !Array.isArray(payload.nodes)) {
+      return reply.code(400).send({ error: '备份数据格式不正确' });
+    }
+    nodeService.restore(payload.nodes);
+    if (payload.settings) {
+      const merged = mergeSettingsCompat(readSettings(), payload.settings);
+      persistSettings(merged);
+      syncService.startAutoSync();
+    }
+    return { ok: true, nodes: nodeService.list(), settings: publicSettings(readSettings()) };
+  });
+
+  // ---------- sync ----------
+  app.get(`${prefix}/sync/status`, async () => syncService.status());
+
+  // pull / push 都执行一次完整同步（拉取+合并+推送），语义区分仅用于前端按钮文案
+  app.post(`${prefix}/sync/pull`, async () => syncService.sync());
+  app.post(`${prefix}/sync/push`, async () => syncService.sync());
+
+  app.get(`${prefix}/sync/conflicts`, async () =>
+    db.select().from(conflictLog).all().map((r) => ({
+      nodeId: r.nodeId,
+      field: r.field ?? undefined,
+      local: { p: r.localP, c: r.localC, id: r.localId },
+      remote: { p: r.remoteP, c: r.remoteC, id: r.remoteId },
+      resolution: r.resolution,
+      detectedAt: r.detectedAt,
+    })),
+  );
+
+  // ---------- 发现项（RoamScan） ----------
+  // 默认返回缓存，?refresh=1 触发一次实时扫描
+  app.get(`${prefix}/scan/containers`, async (request) => {
+    const query = request.query as { refresh?: string };
+    return query.refresh === '1' ? scanService.scan() : scanService.cached();
+  });
+
+  // 固定发现项为 Node：容器 ID 关联发现项，避免重复固定
+  app.post(`${prefix}/discoveries/:id/pin`, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as {
+      name?: string;
+      url: string;
+      network?: unknown;
+      groupId?: unknown;
+      iconName?: string;
+      iconUrl?: string;
+      iconType?: Node['iconType'];
+    };
+    const discovery = scanService.get(id);
+    if (!discovery) return reply.code(404).send({ error: '发现项不存在，请先重新扫描' });
+    if (!body?.url?.trim()) return reply.code(400).send({ error: '请填写访问地址' });
+
+    // 已固定过则直接返回既有 Node（按容器 ID 幂等）
+    const pinned = nodeService.list().find((n) => n.iconRef === `docker:${id}` && !n.deleted);
+    if (pinned) return pinned;
+
+    const iconType: Node['iconType'] =
+      body.iconType === 'favicon' ? 'favicon' : 'builtin';
+
+    const node = nodeService.create({
+      name: body.name?.trim() || discovery.name,
+      type: 'link',
+      url: body.url.trim(),
+      network: isNetworkScope(body.network) ? body.network : undefined,
+      groupId: typeof body.groupId === 'string' && body.groupId.trim() ? body.groupId.trim() : undefined,
+      iconRef: `docker:${id}`,
+      iconType,
+      iconName: body.iconName?.trim() || undefined,
+      iconUrl: body.iconUrl?.trim() || undefined,
+      parentId: null,
+    });
+    reply.code(201);
+    return node;
+  });
+}
