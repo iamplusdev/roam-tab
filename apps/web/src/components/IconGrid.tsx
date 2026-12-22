@@ -166,6 +166,7 @@ export function IconGrid() {
   const openNewTab = useAppStore((s) => s.settings.open.iconNewTab);
   const showQuote = useAppStore((s) => s.settings.showQuote);
   const showGroupSwitcher = useAppStore((s) => s.settings.showGroupSwitcher);
+  const showSidebar = useAppStore((s) => s.settings.sidebar.show);
   const groups = useAppStore((s) => s.settings.groups);
   const activeGroupId = useAppStore((s) => s.activeGroupId);
   const setActiveGroup = useAppStore((s) => s.setActiveGroup);
@@ -237,6 +238,17 @@ export function IconGrid() {
     const handler = () => setGroupDialog({ mode: 'create' });
     window.addEventListener('roamtab:add-group', handler);
     return () => window.removeEventListener('roamtab:add-group', handler);
+  }, []);
+
+  // 侧栏「双击重命名分组」入口
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const id = (e as CustomEvent<{ id?: string } | undefined>).detail?.id;
+      const group = useAppStore.getState().settings.groups.find((g) => g.id === id);
+      if (group) setGroupDialog({ mode: 'rename', group });
+    };
+    window.addEventListener('roamtab:rename-group', handler);
+    return () => window.removeEventListener('roamtab:rename-group', handler);
   }, []);
 
   const fallbackGroupId = groups[0]?.id ?? DEFAULT_GROUP_ID;
@@ -787,6 +799,8 @@ export function IconGrid() {
         ) : showGroupSwitcher && groups.length > 1 && !hasExpandedFolder ? (
           <div
             className={`pointer-events-none fixed inset-x-0 z-20 flex justify-center px-3 sm:px-6 ${
+              showSidebar ? 'md:hidden' : ''
+            } ${
               showQuote
                 ? 'bottom-[calc(4.75rem+env(safe-area-inset-bottom))] sm:bottom-20'
                 : 'bottom-[calc(2rem+env(safe-area-inset-bottom))] sm:bottom-8'

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, Globe, Globe2, Wifi, WifiOff, Network, RotateCw } from 'lucide-react';
 import type { NetworkScope } from '@roamtab/shared';
 import { useNetworkEnvStore, type NetworkEnv } from '../lib/network-env';
+import { useAppStore } from '../store/useAppStore';
 
 const ENV_META: Record<
   NetworkEnv,
@@ -28,6 +29,9 @@ export function NetworkBadge() {
   const override = useNetworkEnvStore((s) => s.override);
   const probing = useNetworkEnvStore((s) => s.probing);
   const setOverride = useNetworkEnvStore((s) => s.setOverride);
+  const sidebar = useAppStore((s) => s.settings.sidebar);
+  // 侧边栏在左侧且可见时，左上角网络标识向右让出侧栏宽度，避免重叠
+  const railShift = sidebar.show && sidebar.position === 'left';
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
 
@@ -57,7 +61,13 @@ export function NetworkBadge() {
     : '正在分析当前网络…';
 
   return (
-    <div ref={wrapRef} className="fixed left-3 top-[max(0.75rem,env(safe-area-inset-top))] z-30">
+    <div
+      ref={wrapRef}
+      style={{ ['--rail-w' as string]: `${sidebar.width}px` }}
+      className={`fixed left-3 top-[max(0.75rem,env(safe-area-inset-top))] z-30 ${
+        railShift ? 'md:left-[calc(var(--rail-w)+0.75rem)]' : ''
+      }`}
+    >
       <button
         type="button"
         data-network-env={env ?? 'detecting'}
