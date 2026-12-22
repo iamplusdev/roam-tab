@@ -39,6 +39,29 @@ textarea {
   display: none;
 }
 
+/* 弹窗滚动区：细窄的半透明滚动条，不抢内容注意力 */
+.nice-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(100, 116, 139, 0.32) transparent;
+}
+
+.nice-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.nice-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.nice-scroll::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(100, 116, 139, 0.28);
+}
+
+.nice-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.45);
+}
+
 /* 触摸设备上才显示的「更多操作」按钮（桌面端用右键菜单） */
 .touch-only {
   display: none;

@@ -11,6 +11,7 @@ import intellijSvg from 'simple-icons/icons/intellijidea.svg?raw';
 import shieldsSvg from 'simple-icons/icons/shieldsdotio.svg?raw';
 import leetcodeSvg from 'simple-icons/icons/leetcode.svg?raw';
 import antdesignSvg from 'simple-icons/icons/antdesign.svg?raw';
+import { SITE_BRANDS } from '../lib/brand-icons';
 
 interface Props {
   name?: string;
@@ -40,7 +41,7 @@ interface BrandSpec {
 const pathOf = (svg: string) => /<path[^>]*\bd="([^"]+)"/.exec(svg)?.[1] ?? '';
 
 /** 常见内置品牌的官方图形，让图标页更接近 iTab 的彩色应用图标观感 */
-const BRANDS: Record<string, BrandSpec> = {
+const CORE_BRANDS: Record<string, BrandSpec> = {
   github: { bg: '#ffffff', fg: '#181717', path: pathOf(githubSvg) },
   figma: { bg: '#F24E1E', fg: '#ffffff', path: pathOf(figmaSvg) },
   vercel: { bg: '#000000', fg: '#ffffff', path: pathOf(vercelSvg) },
@@ -56,6 +57,9 @@ const BRANDS: Record<string, BrandSpec> = {
   arco: { bg: 'linear-gradient(145deg, #2b74ff, #0e42c9)', fg: '#ffffff', text: 'A', glyphScale: 0.44 },
   antdv: { bg: '#0170FE', fg: '#ffffff', path: pathOf(antdesignSvg) },
 };
+
+/** 内置品牌（原有）+ 网址导航站点品牌；同键时以原有品牌为准 */
+const BRANDS: Record<string, BrandSpec> = { ...SITE_BRANDS, ...CORE_BRANDS };
 
 /** 可供选择的内置图标名（供表单 datalist 使用） */
 export const BUILTIN_ICON_KEYS = Object.keys(BRANDS);

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Image as ImageIcon, X } from 'lucide-react';
+import { ChevronRight, Compass, Image as ImageIcon, X } from 'lucide-react';
 import {
   NETWORK_SCOPES,
   normalizeLinkUrl,
@@ -20,6 +20,8 @@ interface Props {
   open: boolean;
   node?: Node | null;
   onClose: () => void;
+  /** 新建图标时：返回网址导航选择（编辑模式不显示） */
+  onBrowse?: () => void;
 }
 
 const INPUT =
@@ -28,7 +30,7 @@ const LABEL = 'mb-3 block text-[13px] font-medium text-slate-600';
 
 const EMPTY_URLS: Record<NetworkScope, string> = { public: '', lan: '', mesh: '' };
 
-export function NodeDialog({ open, node, onClose }: Props) {
+export function NodeDialog({ open, node, onClose, onBrowse }: Props) {
   const { addNode, editNode, error, clearError } = useAppStore();
   const activeGroupId = useAppStore((s) => s.activeGroupId);
   const [name, setName] = useState('');
@@ -181,6 +183,20 @@ export function NodeDialog({ open, node, onClose }: Props) {
             </div>
           )}
         </div>
+
+        {!node && onBrowse && (
+          <button
+            type="button"
+            onClick={onBrowse}
+            className="mb-4 flex w-full items-center justify-between gap-2 rounded-xl border border-accent/20 bg-accent-soft px-3.5 py-2.5 text-left text-[13px] font-medium text-accent transition hover:brightness-[0.98] active:scale-[0.99]"
+          >
+            <span className="flex items-center gap-2">
+              <Compass size={15.5} strokeWidth={2} />
+              从网址导航选择常用网站
+            </span>
+            <ChevronRight size={16} className="shrink-0 opacity-70" />
+          </button>
+        )}
 
         <label className={LABEL}>
           类型

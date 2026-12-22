@@ -25,6 +25,7 @@ import { SortableTile, TileContent, type TileDropState } from './SortableTile';
 import { FolderGroup } from './FolderGroup';
 import { ContextMenu } from './ContextMenu';
 import { NodeDialog } from './NodeDialog';
+import { AddIconDialog } from './AddIconDialog';
 import { GroupDialog } from './GroupDialog';
 import { GroupDropBar, GROUP_DROP_PREFIX } from './GroupDropBar';
 import { buildGridSlots, gridSlotAtPoint } from '../lib/grid-slots';
@@ -171,6 +172,7 @@ export function IconGrid() {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [editing, setEditing] = useState<Node | null>(null);
   const [adding, setAdding] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [groupDialog, setGroupDialog] = useState<{ mode: 'create' } | { mode: 'rename'; group: IconGroup } | null>(null);
   const [blankMenu, setBlankMenu] = useState<
@@ -223,7 +225,7 @@ export function IconGrid() {
   );
 
   useEffect(() => {
-    const handler = () => setAdding(true);
+    const handler = () => setPickerOpen(true);
     window.addEventListener('roamtab:add-node', handler);
     return () => window.removeEventListener('roamtab:add-node', handler);
   }, []);
@@ -729,7 +731,7 @@ export function IconGrid() {
 
             <button
               type="button"
-              onClick={() => setAdding(true)}
+              onClick={() => setPickerOpen(true)}
               title="添加图标"
               className={`group flex h-full w-full transition focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70 ${
                 isList
@@ -892,7 +894,22 @@ export function IconGrid() {
         />
       )}
 
-      <NodeDialog open={adding} onClose={() => setAdding(false)} />
+      <AddIconDialog
+        open={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+        onCustom={() => {
+          setPickerOpen(false);
+          setAdding(true);
+        }}
+      />
+      <NodeDialog
+        open={adding}
+        onClose={() => setAdding(false)}
+        onBrowse={() => {
+          setAdding(false);
+          setPickerOpen(true);
+        }}
+      />
       <NodeDialog open={!!editing} node={editing} onClose={() => setEditing(null)} />
       <GroupDialog
         open={groupDialog !== null}
