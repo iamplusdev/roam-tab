@@ -615,6 +615,32 @@ export function resolveNodeAddresses(
   return NETWORK_SCOPES.filter((scope) => map.has(scope)).map((scope) => ({ scope, url: map.get(scope)! }));
 }
 
+/** 选择要打开的地址时的优先顺序：局域网 → 外网 → 组网 */
+export const ADDRESS_PRIORITY: NetworkScope[] = ['lan', 'public', 'mesh'];
+
+/**
+ * 按当前网络环境挑选图标要打开的地址：
+ * 1. 优先使用与当前网络环境一致的地址（例如当前在局域网就优先用局域网地址）；
+ * 2. 当前环境未配置地址时，按 局域网 → 外网 → 组网 的顺序兜底。
+ */
+export function pickNodeAddress(
+  node: Pick<Node, 'url' | 'network' | 'urls'>,
+  env?: NetworkScope | 'offline' | null,
+): { scope: NetworkScope; url: string } | null {
+  const addresses = resolveNodeAddresses(node);
+  if (addresses.length === 0) return null;
+  const order: NetworkScope[] = [];
+  if (env === 'lan' || env === 'public' || env === 'mesh') order.push(env);
+  for (const scope of ADDRESS_PRIORITY) {
+    if (!order.includes(scope)) order.push(scope);
+  }
+  for (const scope of order) {
+    const hit = addresses.find((a) => a.scope === scope);
+    if (hit) return hit;
+  }
+  return addresses[0] ?? null;
+}
+
 /** 比较 HLC，返回负数 a<b、0 相等、正数 a>b */
 export function cmpHlc(a: HLC, b: HLC): number {
   if (a.p !== b.p) return a.p - b.p;

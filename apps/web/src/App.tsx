@@ -7,6 +7,8 @@ import { IconGrid } from './components/IconGrid';
 import { SideRail } from './components/SideRail';
 import { SettingsDialog, type SettingsSection } from './components/SettingsDialog';
 import { Quote } from './components/Quote';
+import { NetworkBadge } from './components/NetworkBadge';
+import { useNetworkMonitor } from './lib/network-env';
 import { useAppStore } from './store/useAppStore';
 
 /** 把主题色（#rrggbb）转成半透明色，生成浅底/描边等派生 CSS 变量 */
@@ -50,6 +52,9 @@ export default function App() {
     void load();
     void refreshSync();
   }, [load, refreshSync]);
+
+  // 网络分析：启动后探测图标配置的局域网/组网地址，得出当前网络环境
+  useNetworkMonitor();
 
   // 主题：light / dark / system；system 跟随系统并监听切换
   useEffect(() => {
@@ -107,6 +112,7 @@ export default function App() {
     <div className="relative min-h-[100dvh] overflow-x-hidden font-sans text-white">
       <Backdrop />
       {showSidebar && <SideRail />}
+      <NetworkBadge />
 
       <main
         className={`mx-auto flex min-h-[100dvh] max-w-[1400px] flex-col items-center px-3 pb-[calc(5.5rem+env(safe-area-inset-bottom))] pt-[max(1.25rem,env(safe-area-inset-top))] sm:px-6 sm:pb-28 sm:pt-[9vh] ${sidePad}`}

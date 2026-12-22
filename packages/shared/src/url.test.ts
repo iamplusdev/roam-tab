@@ -3,6 +3,7 @@ import {
   detectNetworkScope,
   normalizeLinkUrl,
   normalizeNodeUrls,
+  pickNodeAddress,
   resolveNodeAddresses,
   withPrimaryUrl,
 } from './index';
@@ -66,5 +67,35 @@ describe('链接地址范围与规范化', () => {
     expect(
       resolveNodeAddresses({ url: 'http://192.168.1.99', network: 'lan', urls: { lan: 'http://192.168.1.1' } }),
     ).toEqual([{ scope: 'lan', url: 'http://192.168.1.99' }]);
+  });
+
+  it('按当前网络环境挑选地址：优先当前网络，兜底顺序为局域网→外网→组网', () => {
+    const node = {
+      url: 'https://nas.example.com',
+      network: 'public' as const,
+      urls: {
+        public: 'https://nas.example.com',
+        lan: 'http://192.168.1.10:8096',
+        mesh: 'http://100.64.0.10:8096',
+      },
+    };
+    expect(pickNodeAddress(node, 'lan')).toEqual({ scope: 'lan', url: 'http://192.168.1.10:8096' });
+    expect(pickNodeAddress(node, 'public')).toEqual({ scope: 'public', url: 'https://nas.example.com' });
+    expect(pickNodeAddress(node, 'mesh')).toEqual({ scope: 'mesh', url: 'http://100.64.0.10:8096' });
+    // 未提供环境 / 离线时：局域网优先，其次外网，最后组网
+    expect(pickNodeAddress(node)).toEqual({ scope: 'lan', url: 'http://192.168.1.10:8096' });
+    expect(pickNodeAddress(node, 'offline')).toEqual({ scope: 'lan', url: 'http://192.168.1.10:8096' });
+    // 当前环境未配置时按优先级兜底
+    expect(pickNodeAddress({ url: 'https://nas.example.com', network: 'public', urls: { public: 'https://nas.example.com', mesh: 'http://100.64.0.10:8096' } }, 'lan')).toEqual({
+      scope: 'public',
+      url: 'https://nas.example.com',
+    });
+    // 只有组网地址时也能选中组网
+    expect(pickNodeAddress({ url: 'http://100.64.0.10:8096', network: 'mesh' }, 'lan')).toEqual({
+      scope: 'mesh',
+      url: 'http://100.64.0.10:8096',
+    });
+    // 没有任何地址返回 null
+    expect(pickNodeAddress({ url: '' })).toBeNull();
   });
 });

@@ -14,11 +14,13 @@ import {
 } from 'lucide-react';
 import {
   NETWORK_SCOPES,
+  pickNodeAddress,
   resolveNodeAddresses,
   type Node,
   type NetworkScope,
 } from '@roamtab/shared';
 import { BuiltinIcon } from './BuiltinIcon';
+import { useNetworkEnv } from '../lib/network-env';
 
 interface Props {
   node: Node;
@@ -46,7 +48,7 @@ const SHEET_ROW =
   'flex min-h-[52px] w-full items-center gap-3 px-4 py-3 text-left text-[15px] text-slate-700 transition-colors focus:outline-none focus-visible:bg-slate-200/70 active:bg-slate-200/70';
 const DESKTOP_MENU_W = 184;
 
-const SCOPE_LABEL: Record<NetworkScope, string> = { public: '公网', lan: '局域网', mesh: '组网' };
+const SCOPE_LABEL: Record<NetworkScope, string> = { public: '外网', lan: '局域网', mesh: '组网' };
 const SCOPE_ICON: Record<NetworkScope, typeof Globe> = { public: Globe, lan: Wifi, mesh: Network };
 
 function fallbackCopy(text: string) {
@@ -105,6 +107,8 @@ export function ContextMenu({ node, x, y, onClose, onEdit, onDelete, onUngroup, 
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const compact = useIsCompact();
+  /** 当前网络环境：在地址列表里标出默认会使用的那个地址 */
+  const networkEnv = useNetworkEnv();
   const [submenu, setSubmenu] = useState<SubmenuKind | null>(null);
   const submenuRef = useRef<SubmenuKind | null>(null);
   submenuRef.current = submenu;
@@ -267,7 +271,14 @@ export function ContextMenu({ node, x, y, onClose, onEdit, onDelete, onUngroup, 
           <Icon size={15} className="mt-0.5 shrink-0 text-slate-400" />
           <span className="min-w-0 flex-1">
             <span className="flex items-center justify-between gap-2">
-              <span>{SCOPE_LABEL[s]}地址</span>
+              <span className="flex items-center gap-1.5">
+                {SCOPE_LABEL[s]}地址
+                {networkEnv === s && (
+                  <span className="rounded-full bg-accent-soft px-1.5 py-px text-[10px] font-medium leading-tight text-accent">
+                    当前网络
+                  </span>
+                )}
+              </span>
               {kind === 'copy' && copied === s && <Check size={14} className="shrink-0 text-emerald-600" />}
             </span>
             <span className="mt-0.5 block truncate text-[11px] leading-tight text-slate-400">
@@ -326,7 +337,7 @@ export function ContextMenu({ node, x, y, onClose, onEdit, onDelete, onUngroup, 
     const subtitle =
       node.type === 'folder'
         ? '文件夹'
-        : hostOf(addrMap.get(node.network ?? 'public') ?? node.url) || '快捷链接';
+        : hostOf(pickNodeAddress(node, networkEnv)?.url ?? node.url) || '快捷链接';
     const hasAddress = addresses.length > 0;
 
     const sheetRow = (
@@ -460,6 +471,11 @@ export function ContextMenu({ node, x, y, onClose, onEdit, onDelete, onUngroup, 
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1.5 text-[15px] font-medium text-slate-800">
                         {SCOPE_LABEL[s]}地址
+                        {networkEnv === s && (
+                          <span className="rounded-full bg-accent-soft px-1.5 py-px text-[10px] font-medium leading-tight text-accent">
+                            当前网络
+                          </span>
+                        )}
                         {page === 'copy' && copied === s && (
                           <Check size={15} className="shrink-0 text-emerald-600" />
                         )}
@@ -529,7 +545,7 @@ export function ContextMenu({ node, x, y, onClose, onEdit, onDelete, onUngroup, 
                 onFocus={() => setSubmenu(null)}
                 onClick={() => chooseAddress('open', singleAddress.scope)}
                 role="menuitem"
-                title={singleAddress.url}
+                title={`${SCOPE_LABEL[singleAddress.scope]}地址 · ${singleAddress.url}`}
               >
                 <ExternalLink size={15} className="text-slate-400" /> 打开
               </button>
@@ -540,7 +556,7 @@ export function ContextMenu({ node, x, y, onClose, onEdit, onDelete, onUngroup, 
                 onFocus={() => setSubmenu(null)}
                 onClick={() => chooseAddress('copy', singleAddress.scope)}
                 role="menuitem"
-                title={singleAddress.url}
+                title={`${SCOPE_LABEL[singleAddress.scope]}地址 · ${singleAddress.url}`}
               >
                 <span className="flex items-center gap-2.5">
                   <Copy size={15} className="text-slate-400" /> {copied === singleAddress.scope ? '已复制' : '复制链接'}

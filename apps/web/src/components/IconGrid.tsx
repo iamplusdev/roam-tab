@@ -19,8 +19,9 @@ import {
 } from '@dnd-kit/core';
 import { SortableContext, rectSortingStrategy, arrayMove, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { Plus } from 'lucide-react';
-import { DEFAULT_GROUP_ID, type IconGroup, type Node } from '@roamtab/shared';
+import { DEFAULT_GROUP_ID, pickNodeAddress, type IconGroup, type Node } from '@roamtab/shared';
 import { useAppStore } from '../store/useAppStore';
+import { useNetworkEnv } from '../lib/network-env';
 import { SortableTile, TileContent, type TileDropState } from './SortableTile';
 import { FolderGroup } from './FolderGroup';
 import { ContextMenu } from './ContextMenu';
@@ -159,6 +160,7 @@ function RootGrid({
 
 export function IconGrid() {
   const { nodes, removeNode, reorderNodes, groupNodes, moveNodeToGroup, ungroupFolder } = useAppStore();
+  const networkEnv = useNetworkEnv();
   const layout = useAppStore((s) => s.settings.layout);
   const icons = useAppStore((s) => s.settings.icons);
   const openNewTab = useAppStore((s) => s.settings.open.iconNewTab);
@@ -327,8 +329,10 @@ export function IconGrid() {
       toggleFolderSolo(node.id);
       return;
     }
-    if (!node.url) return;
-    openLinkUrl(node.url);
+    // 按当前网络环境与图标配置的地址挑选：局域网 → 外网 → 组网
+    const picked = pickNodeAddress(node, networkEnv);
+    if (!picked) return;
+    openLinkUrl(picked.url);
   };
 
   const handleDragStart = ({ active }: DragStartEvent) => {
