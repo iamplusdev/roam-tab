@@ -1,7 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { desc, eq, inArray } from 'drizzle-orm';
 import type { DB } from '../db/index.js';
-import { settings, syncState, conflictLog, backups } from '../db/schema.js';
+import { settings, conflictLog, backups } from '../db/schema.js';
+import type { SecretStore } from '../services/secret-store.js';
 import { NodeService } from '../services/node-service.js';
 import { ScanService } from '../services/scan-service.js';
 import { SyncService } from '../services/sync-service.js';
@@ -24,6 +25,7 @@ export interface ApiOptions {
   nodeService: NodeService;
   scanService: ScanService;
   syncService: SyncService;
+  secrets: SecretStore;
   basePath: string;
 }
 
@@ -41,7 +43,7 @@ function mergeSettingsCompat(current: Settings, rawPatch: unknown): Settings {
 }
 
 export async function registerApi(app: FastifyInstance, opts: ApiOptions) {
-  const { db, nodeService, scanService, syncService, basePath } = opts;
+  const { db, nodeService, scanService, syncService, secrets, basePath } = opts;
   const prefix = `${basePath}/api`.replace(/\/+/g, '/');
 
   function readSettings(): Settings {
@@ -71,10 +73,8 @@ export async function registerApi(app: FastifyInstance, opts: ApiOptions) {
     const rawWebdav = raw.webdav as { password?: string } | undefined;
     const password = (raw.webdavPassword as string | undefined) ?? rawWebdav?.password;
     if (typeof password === 'string' && password.length > 0) {
-      db.insert(syncState)
-        .values({ key: 'webdav_password', etag: password })
-        .onConflictDoUpdate({ target: syncState.key, set: { etag: password } })
-        .run();
+      // 加密存到 app_secrets，不写入 settings / sync_state，也不出现在导出与 API 响应中
+      secrets.set('webdav_password', password);
     }
 
     const merged = mergeSettingsCompat(readSettings(), raw);

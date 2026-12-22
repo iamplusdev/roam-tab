@@ -13,6 +13,8 @@ import { SyncService } from './services/sync-service.js';
 import { registerApi } from './routes/api.js';
 import { seedIfEmpty } from './seed.js';
 import { HttpError } from './http-error.js';
+import { createAccessGuard } from './auth.js';
+import { SecretStore, migrateLegacyWebDavPassword } from './services/secret-store.js';
 
 export interface BuildAppOptions {
   dbPath?: string;
@@ -86,25 +88,38 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   const hlc = new HlcGenerator(sqlite);
   seedIfEmpty(sqlite, hlc);
 
+  const secrets = new SecretStore(sqlite, dbPath);
+  migrateLegacyWebDavPassword(sqlite, secrets);
+
   const nodeService = new NodeService(db, hlc);
   const scanService = new ScanService(db, process.env.ROAMTAB_DOCKER_PROXY_URL ?? null);
-  const syncService = new SyncService(db, hlc);
+  const syncService = new SyncService(db, hlc, secrets);
 
   app.addHook('onClose', async () => {
     syncService.stopAutoSync();
     sqlite.close();
   });
 
-  // 放行所有跨域请求：无账号体系的自托管服务，允许任意来源（含外部设备 / 第三方前端）调用 API
+  // 放行所有跨域读请求：无账号体系的自托管服务，允许任意来源（含外部设备 / 第三方前端）访问
+  // 写操作由 accessGuard 做同源 Origin 校验 + 可选 token 鉴权，避免任意网页可改写数据
   await app.register(cors, {
     origin: true,
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-RoamTab-Token'],
     credentials: false,
     maxAge: 86400,
   });
 
-  await registerApi(app, { db, nodeService, scanService, syncService, basePath });
+  const allowedOrigins = (process.env.ROAMTAB_ALLOWED_ORIGINS ?? '')
+    .split(',').map((s) => s.trim().replace(/\/$/, '')).filter(Boolean);
+  app.addHook('onRequest', createAccessGuard({
+    basePath,
+    token: process.env.ROAMTAB_API_TOKEN?.trim() || null,
+    allowedOrigins,
+    strictOrigin: process.env.ROAMTAB_STRICT_ORIGIN !== '0',
+  }));
+
+  await registerApi(app, { db, nodeService, scanService, syncService, secrets, basePath });
 
   // 启动自动同步轮询（WebDAV 未启用时自动跳过）
   syncService.startAutoSync();

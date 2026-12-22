@@ -162,4 +162,17 @@ UPDATE nodes SET order_index = (
 WHERE deleted = 0;
 `,
   },
+  {
+    // 敏感凭据独立加密存储：明文密码不再复用 sync_state.etag 列
+    // 旧值由 SecretStore.migrateLegacyWebDavPassword 在启动时迁移并抹除
+    version: '0007_app_secrets',
+    sql: `
+CREATE TABLE IF NOT EXISTS app_secrets (
+  key TEXT PRIMARY KEY,
+  cipher TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+`,
+  },
 ];

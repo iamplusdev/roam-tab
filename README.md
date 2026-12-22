@@ -164,6 +164,10 @@ docker compose start roamtab
 | `WEB_DIST_DIR` | 自动解析到 `apps/web/dist` | 前端产物目录 |
 | `ROAMTAB_BASE_PATH` | `/` | 反代子路径前缀（进阶，推荐留空用子域名） |
 | `ROAMTAB_DOCKER_PROXY_URL` | 空（扫描禁用） | 极简只读代理地址，如 `http://docker-socket-proxy:2375` |
+| `ROAMTAB_API_TOKEN` | 空（不鉴权） | 可选 API 访问令牌；设置后所有 `/api/*` 请求（health 除外）须带 `Authorization: Bearer <token>`，前端首次 401 会弹窗输入并保存在本设备 |
+| `ROAMTAB_ALLOWED_ORIGINS` | 空 | 允许跨域写操作的来源白名单（逗号分隔，如 `https://a.example.com,https://b.example.com`）；`*` 表示完全放行 |
+| `ROAMTAB_STRICT_ORIGIN` | `1`（开启） | 设为 `0` 关闭写操作同源 Origin 校验（回到旧版全放行行为） |
+| `ROAMTAB_SECRET_KEY` | 空（自动生成） | WebDAV 密码加密密钥，32 字节（64 位 hex 或 base64）；留空时自动生成到 `<DB_PATH>.key` |
 | `NODE_ENV` | 非 `production` 即为开发模式 | 生产设为 `production` |
 | `LOG_LEVEL` | `info` | 日志级别 |
 
@@ -211,7 +215,7 @@ location /roamtab/ {
 }
 ```
 
-> 访问控制：v0.2 未内置登录，公网暴露时请在反代层加 Basic Auth（Caddy `basicauth`、Nginx `auth_basic`）或仅内网/VPN 访问。
+> 访问控制：应用无账号体系，默认对**写操作**做同源 `Origin` 校验（允许 curl 等无 Origin 的请求），跨域读与静态资源仍全放行。公网暴露时建议叠加：`ROAMTAB_API_TOKEN`（应用内令牌）、反代层 Basic Auth（Caddy `basicauth`、Nginx `auth_basic`）或仅内网/VPN 访问；需要第三方前端跨域写入时配置 `ROAMTAB_ALLOWED_ORIGINS`。WebDAV 密码用 AES-256-GCM 加密存于 `app_secrets`，密钥默认在 `<DB_PATH>.key`，**备份数据库时请一并备份该密钥文件**，否则重启后需重新填写密码。
 
 ## API 概览
 

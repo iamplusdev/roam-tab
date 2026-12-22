@@ -17,6 +17,12 @@ services:
       - DB_PATH=/app/data/roamtab.db
       - ROAMTAB_BASE_PATH=/
       - ROAMTAB_DOCKER_PROXY_URL=http://docker-socket-proxy:2375
+      # 可选：启用 API 令牌（设置后每个设备首次打开会要求输入令牌）
+      - ROAMTAB_API_TOKEN=${ROAMTAB_API_TOKEN:-}
+      # 可选：允许跨域写操作的来源白名单（逗号分隔，* 表示完全放行）
+      - ROAMTAB_ALLOWED_ORIGINS=${ROAMTAB_ALLOWED_ORIGINS:-}
+      # 可选：显式指定 32 字节加密密钥（hex/base64）；留空则自动生成 <DB>.key
+      - ROAMTAB_SECRET_KEY=${ROAMTAB_SECRET_KEY:-}
       - LOG_LEVEL=info
     depends_on:
       - docker-socket-proxy

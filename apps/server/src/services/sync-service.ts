@@ -7,6 +7,7 @@ import type { DB } from '../db/index.js';
 import { nodes, tombstones, folderOrders, conflictLog, syncState, settings, opQueue } from '../db/schema.js';
 import { HlcGenerator } from '../hlc.js';
 import { WebDavClient, type DavProbe, type WebDavCredentials } from './webdav-client.js';
+import type { SecretStore } from './secret-store.js';
 
 const SYNC_KEY = 'nodes.json';
 const CAPABILITIES_KEY = 'nodes.json:capabilities';
@@ -41,6 +42,7 @@ export class SyncService {
   constructor(
     private db: DB,
     private hlc: HlcGenerator,
+    private secrets: SecretStore,
   ) {}
 
   // ---------- 凭据与配置 ----------
@@ -52,14 +54,13 @@ export class SyncService {
     if (!wd?.enabled || !wd.url || !wd.remotePath) {
       return { enabled: false, creds: null, intervalMs: parsed.sync?.intervalMs ?? 30_000 };
     }
-    const pwdRow = this.db.select().from(syncState).where(eq(syncState.key, 'webdav_password')).get();
     return {
       enabled: true,
       creds: {
         url: wd.url,
         remotePath: wd.remotePath,
         username: wd.username,
-        password: pwdRow?.etag ?? undefined,
+        password: this.secrets.get('webdav_password') ?? undefined,
       },
       intervalMs: parsed.sync?.intervalMs ?? 30_000,
     };

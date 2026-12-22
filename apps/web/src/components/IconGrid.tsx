@@ -22,7 +22,7 @@ import { SortableContext, rectSortingStrategy, arrayMove, sortableKeyboardCoordi
 import { Plus } from 'lucide-react';
 import { DEFAULT_GROUP_ID, pickNodeAddress, type IconGroup, type Node } from '@roamtab/shared';
 import { useAppStore } from '../store/useAppStore';
-import { useNetworkEnv } from '../lib/network-env';
+import { useNetworkOverride, useNetworkReachability } from '../lib/network-env';
 import { SortableTile, TileContent, type TileDropState } from './SortableTile';
 import { FolderGroup } from './FolderGroup';
 import { ContextMenu } from './ContextMenu';
@@ -162,7 +162,8 @@ function RootGrid({
 export function IconGrid() {
   const { nodes, removeNode, reorderNodes, groupNodes, moveNodeToGroup, ungroupFolder, saveSettings } =
     useAppStore();
-  const networkEnv = useNetworkEnv();
+  const networkOverride = useNetworkOverride();
+  const reachability = useNetworkReachability();
   const layout = useAppStore((s) => s.settings.layout);
   const freeLayout = useAppStore((s) => s.settings.freeLayout);
   const icons = useAppStore((s) => s.settings.icons);
@@ -388,8 +389,8 @@ export function IconGrid() {
       toggleFolderSolo(node.id);
       return;
     }
-    // 按当前网络环境与图标配置的地址挑选：优先当前网络，兜底 局域网 → 外网V4 → 外网V6 → 组网
-    const picked = pickNodeAddress(node, networkEnv);
+    // 统一策略：手动指定优先，否则按可达范围内的 局域网 → 外网V4 → 外网V6 → 组网 选择
+    const picked = pickNodeAddress(node, networkOverride, reachability);
     if (!picked) return;
     openLinkUrl(picked.url);
   };

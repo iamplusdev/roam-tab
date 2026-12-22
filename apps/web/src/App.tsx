@@ -8,6 +8,7 @@ import { SideRail } from './components/SideRail';
 import { SettingsDialog, type SettingsSection } from './components/SettingsDialog';
 import { Quote } from './components/Quote';
 import { NetworkBadge } from './components/NetworkBadge';
+import { TokenDialog } from './components/TokenDialog';
 import { useNetworkMonitor } from './lib/network-env';
 import { useAppStore } from './store/useAppStore';
 
@@ -113,6 +114,7 @@ export default function App() {
       <Backdrop />
       {showSidebar && <SideRail />}
       <NetworkBadge />
+      <TokenDialog />
 
       <main
         className={`mx-auto flex min-h-[100dvh] max-w-[1400px] flex-col items-center px-3 pb-[calc(5.5rem+env(safe-area-inset-bottom))] pt-[max(1.25rem,env(safe-area-inset-top))] sm:px-6 sm:pb-28 sm:pt-[9vh] ${sidePad}`}

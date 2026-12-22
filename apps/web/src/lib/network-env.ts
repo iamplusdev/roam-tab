@@ -1,6 +1,9 @@
 import { useEffect } from 'react';
 import { create } from 'zustand';
-import { normalizeNetworkScope, resolveNodeAddresses, type NetworkScope, type Node } from '@roamtab/shared';
+import {
+  ADDRESS_PRIORITY, detectNetworkEnv, normalizeNetworkScope, resolveNodeAddresses,
+  type NetworkReachability, type NetworkScope, type Node,
+} from '@roamtab/shared';
 import { useAppStore } from '../store/useAppStore';
 
 /** 当前网络环境：局域网 / 外网V4 / 外网V6 / 组网 / 离线 */
@@ -14,8 +17,11 @@ const MAX_PROBES = 8;
 /** 外网V4 通常是最多的地址，只取少量源用于测延迟 */
 const MAX_PUBLIC4_PROBES = 3;
 const PROBE_CONCURRENCY = 6;
-/** 自动分析结果的有效期，过期后定时重新探测 */
+/** 每个范围先探测的代表源数量，命中后再按需补充，避免每次刷新打满所有地址 */
+const PRIMARY_FANOUT = 2;
+/** 自动分析结果的有效期；失败时指数退避到 5 分钟 */
 const REFRESH_MS = 60_000;
+const MAX_REFRESH_MS = 5 * 60_000;
 
 interface NetworkEnvState {
   /** 最近一次自动分析得到的网络环境（null 表示尚未完成首次分析） */
@@ -24,7 +30,7 @@ interface NetworkEnvState {
   override: NetworkScope | null;
   probing: boolean;
   /** 各网络范围最近一次探测得到的最快往返延迟（ms）；没有可达地址时缺省 */
-  latencies: Partial<Record<NetworkScope, number>>;
+  latencies: NetworkReachability;
   /** 最近一次检测完成时间（毫秒时间戳） */
   checkedAt: number;
   setOverride: (scope: NetworkScope | null) => void;
@@ -69,6 +75,16 @@ export function useNetworkEnv(): NetworkEnv {
 /** 某个网络范围最近一次测得的最快往返延迟 */
 export function useNetworkLatency(scope: NetworkScope): number | null {
   return useNetworkEnvStore((s) => s.latencies[scope] ?? null);
+}
+
+/** 各范围可达性（供地址选择使用；有延迟值即视为可达） */
+export function useNetworkReachability(): NetworkReachability {
+  return useNetworkEnvStore((s) => s.latencies);
+}
+
+/** 用户手动指定的范围（自动识别时返回 null，不会让"当前环境"越过统一优先级） */
+export function useNetworkOverride(): NetworkScope | null {
+  return useNetworkEnvStore((s) => s.override);
 }
 
 /** 延迟展示文案：未配置或不可达显示 — */
@@ -147,48 +163,59 @@ async function probeFastest(origins: string[]): Promise<number | null> {
 let lastKey = '';
 let lastAt = 0;
 let runSeq = 0;
+/** 当前刷新间隔：连续探测不到任何可达范围时指数退避 */
+let refreshMs = REFRESH_MS;
+
+/**
+ * 分级探测各范围延迟：先并发测每个范围的代表源（最多 2 个），
+ * 再只对可能改变环境判定的范围补测其余源，避免每轮打满全部地址。
+ */
+async function probeScopes(originSets: Record<NetworkScope, string[]>, online: boolean): Promise<Array<number | null>> {
+  if (!online) return ADDRESS_PRIORITY.map(() => null);
+  const primary = await Promise.all(
+    ADDRESS_PRIORITY.map((s) => probeFastest(originSets[s].slice(0, PRIMARY_FANOUT))),
+  );
+  const firstHit = primary.findIndex((r) => r !== null);
+  return Promise.all(ADDRESS_PRIORITY.map(async (scope, i) => {
+    if (primary[i] !== null) return primary[i];
+    // 已找到更高优先级的可达范围时，低优先级范围无需补测（不影响环境判定）
+    if (firstHit !== -1 && i > firstHit) return null;
+    return probeFastest(originSets[scope].slice(PRIMARY_FANOUT));
+  }));
+}
 
 /**
  * 分析当前网络环境并测量各网络范围的往返延迟：
- * 并发探测图标配置的局域网 / 组网 / 外网V6 / 外网V4 地址，单个地址超时 1.5s。
- * 判定顺序：离线 → 任一局域网地址可达（局域网）→ 任一组网地址可达（组网）
- * → 任一外网V6地址可达（外网V6）→ 外网V4。
+ * 顺序与判定统一由 shared 的 ADDRESS_PRIORITY / detectNetworkEnv 提供（局域网 → 外网V4 → 外网V6 → 组网）。
+ * 自动刷新遵循有效期与退避；仅用户手动「重测」、联网状态变化、地址配置变化可强制刷新。
  */
 export async function analyzeNetworkEnv(nodes: Node[], opts: { force?: boolean } = {}): Promise<void> {
   const online = typeof navigator === 'undefined' ? true : navigator.onLine;
-  const scopes: NetworkScope[] = ['lan', 'mesh', 'public6', 'public4'];
   const originSets: Record<NetworkScope, string[]> = {
     lan: scopeOrigins(nodes, 'lan'),
-    mesh: scopeOrigins(nodes, 'mesh'),
-    public6: scopeOrigins(nodes, 'public6'),
     public4: scopeOrigins(nodes, 'public4', MAX_PUBLIC4_PROBES),
+    public6: scopeOrigins(nodes, 'public6'),
+    mesh: scopeOrigins(nodes, 'mesh'),
   };
-  const key = `${online ? 1 : 0}|${scopes.map((s) => [...originSets[s]].sort().join(',')).join('|')}`;
+  const key = `${online ? 1 : 0}|${ADDRESS_PRIORITY.map((s) => [...originSets[s]].sort().join(',')).join('|')}`;
   const now = Date.now();
   const state = useNetworkEnvStore.getState();
 
-  if (!opts.force && key === lastKey && now - lastAt < REFRESH_MS && state.detected) return;
+  if (!opts.force && key === lastKey && now - lastAt < refreshMs && state.detected) return;
 
   const seq = ++runSeq;
   lastKey = key;
   lastAt = now;
   useNetworkEnvStore.setState({ probing: true });
 
-  const results = await Promise.all(scopes.map((s) => (online ? probeFastest(originSets[s]) : Promise.resolve(null))));
-  const latencies: Partial<Record<NetworkScope, number>> = {};
-  scopes.forEach((s, i) => {
+  const results = await probeScopes(originSets, online);
+  const latencies: NetworkReachability = {};
+  ADDRESS_PRIORITY.forEach((s, i) => {
     if (results[i] !== null) latencies[s] = results[i]!;
   });
-  const [lanOk, meshOk, public6Ok] = results;
-  const detected: NetworkEnv = !online
-    ? 'offline'
-    : lanOk !== null
-      ? 'lan'
-      : meshOk !== null
-        ? 'mesh'
-        : public6Ok !== null
-          ? 'public6'
-          : 'public4';
+  const detected: NetworkEnv = detectNetworkEnv(latencies, online);
+  // 有任一可达范围就恢复常规刷新；全不可达（含离线）则退避，避免每 60s 强制发起几十个 no-cors 请求
+  refreshMs = Object.keys(latencies).length > 0 ? REFRESH_MS : Math.min(refreshMs * 2, MAX_REFRESH_MS);
 
   // 只接受最新一次分析结果，避免旧的探测覆盖新结果
   if (seq !== runSeq) return;
@@ -196,7 +223,7 @@ export async function analyzeNetworkEnv(nodes: Node[], opts: { force?: boolean }
   lastAt = Date.now();
 }
 
-/** 在应用根部调用：首屏分析 + 节点地址变化时重算 + 联网状态/可见性变化/定时刷新 */
+/** 在应用根部调用：首屏分析 + 节点地址变化时重算 + 联网状态/可见性变化/按需定时刷新 */
 export function useNetworkMonitor(): void {
   const nodes = useAppStore((s) => s.nodes);
 
@@ -205,10 +232,11 @@ export function useNetworkMonitor(): void {
   }, [nodes]);
 
   useEffect(() => {
-    const recheck = (force = true) => {
+    const recheck = (force = false) => {
       const latest = useAppStore.getState().nodes;
       void analyzeNetworkEnv(latest, { force });
     };
+    // 联网状态切换属于明确的环境变化，允许立即重测
     const onOnline = () => recheck(true);
     const onOffline = () => recheck(true);
     const onVisible = () => {
@@ -219,8 +247,9 @@ export function useNetworkMonitor(): void {
     window.addEventListener('offline', onOffline);
     window.addEventListener('roamtab:network-recheck', onRecheck);
     document.addEventListener('visibilitychange', onVisible);
+    // 定时器只负责"尝试"刷新，是否真正探测由有效期与失败退避决定
     const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') recheck(true);
+      if (document.visibilityState === 'visible') recheck(false);
     }, REFRESH_MS);
     return () => {
       window.removeEventListener('online', onOnline);

@@ -679,26 +679,58 @@ export function resolveNodeAddresses(
   return NETWORK_SCOPES.filter((scope) => map.has(scope)).map((scope) => ({ scope, url: map.get(scope)! }));
 }
 
-/** 选择要打开的地址时的优先顺序：局域网 → 外网V4 → 外网V6 → 组网 */
+/**
+ * 统一网络策略：局域网 → 外网V4 → 外网V6 → 组网（最后组网）。
+ * 环境判定、探测顺序、地址选择、菜单展示共用这一份顺序，避免各处策略漂移。
+ */
 export const ADDRESS_PRIORITY: NetworkScope[] = ['lan', 'public4', 'public6', 'mesh'];
+/** 环境判定顺序与地址优先级保持一致 */
+export const NETWORK_ENV_PRIORITY: readonly NetworkScope[] = ADDRESS_PRIORITY;
+
+/** 各范围最近测得的最快往返延迟；有值的范围视为可达 */
+export type NetworkReachability = Partial<Record<NetworkScope, number>>;
+
+/** 按统一优先级，取第一个可达范围作为当前网络环境；全不可达时保守视作外网V4 */
+export function detectNetworkEnv(
+  reachability?: NetworkReachability | null,
+  online = true,
+): NetworkScope | 'offline' {
+  if (!online) return 'offline';
+  for (const scope of NETWORK_ENV_PRIORITY) {
+    if (reachability?.[scope] !== undefined) return scope;
+  }
+  return 'public4';
+}
 
 /**
- * 按当前网络环境挑选图标要打开的地址：
- * 1. 优先使用与当前网络环境一致的地址（例如当前在局域网就优先用局域网地址，当前为外网V6 就优先用外网V6地址）；
- * 2. 当前环境未配置地址时，按 局域网 → 外网V4 → 外网V6 → 组网 的顺序兜底。
+ * 按统一策略挑选图标要打开的地址：
+ * 1. `preferred` 为**手动指定**的范围时优先使用（用户明确意图，高于自动可达性判断）；
+ * 2. 有可达性数据时，只在可达范围内按 局域网 → 外网V4 → 外网V6 → 组网 选择；
+ * 3. 无可达性数据（如首次加载）时按同一优先级兜底；全部不可达时也回退到该优先级，保证离线可点击。
+ * 自动识别出的环境不再插队，避免组网可达时越过局域网/外网，违背"最后组网"。
  */
 export function pickNodeAddress(
   node: Pick<Node, 'url' | 'network' | 'urls'>,
-  env?: NetworkScope | 'offline' | null,
+  preferred?: NetworkScope | 'offline' | null,
+  reachability?: NetworkReachability | null,
 ): { scope: NetworkScope; url: string } | null {
   const addresses = resolveNodeAddresses(node);
   if (addresses.length === 0) return null;
-  const order: NetworkScope[] = [];
-  if (isNetworkScope(env)) order.push(env);
-  for (const scope of ADDRESS_PRIORITY) {
-    if (!order.includes(scope)) order.push(scope);
+
+  if (isNetworkScope(preferred)) {
+    const hit = addresses.find((a) => a.scope === preferred);
+    if (hit) return hit;
   }
-  for (const scope of order) {
+
+  const hasData = reachability && Object.keys(reachability).length > 0;
+  if (hasData) {
+    for (const scope of ADDRESS_PRIORITY) {
+      if (reachability![scope] === undefined) continue;
+      const hit = addresses.find((a) => a.scope === scope);
+      if (hit) return hit;
+    }
+  }
+  for (const scope of ADDRESS_PRIORITY) {
     const hit = addresses.find((a) => a.scope === scope);
     if (hit) return hit;
   }

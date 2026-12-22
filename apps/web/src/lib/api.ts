@@ -81,16 +81,37 @@ const BASE = (() => {
   return `${base}api`.replace(/\/$/, '');
 })();
 
+/** 可选 API 访问令牌：服务端设置 ROAMTAB_API_TOKEN 时，每个设备在此保存一次 */
+const TOKEN_KEY = 'roamtab.apiToken';
+export const AUTH_REQUIRED_EVENT = 'roamtab:auth-required';
+
+export function getApiToken(): string {
+  try {
+    return localStorage.getItem(TOKEN_KEY) || (import.meta.env.VITE_API_TOKEN as string | undefined) || '';
+  } catch {
+    return (import.meta.env.VITE_API_TOKEN as string | undefined) || '';
+  }
+}
+
+export function setApiToken(token: string): void {
+  try { localStorage.setItem(TOKEN_KEY, token.trim()); } catch { /* 隐私模式下忽略 */ }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const hasBody = init?.body !== undefined && init?.body !== null;
+  const token = getApiToken();
   const res = await fetch(`${BASE}${path}`, {
     ...init,
     headers: {
       // 仅在有请求体时声明 JSON，避免 DELETE/无 body 的 POST 被服务端以空 JSON 拒收
       ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(init?.headers ?? {}),
     },
   });
+  if (res.status === 401) {
+    window.dispatchEvent(new CustomEvent(AUTH_REQUIRED_EVENT));
+  }
   if (!res.ok) {
     let message = `${res.status} ${res.statusText}`;
     try {

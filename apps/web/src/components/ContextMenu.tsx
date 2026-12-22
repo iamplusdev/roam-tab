@@ -21,7 +21,7 @@ import {
   type NetworkScope,
 } from '@roamtab/shared';
 import { BuiltinIcon } from './BuiltinIcon';
-import { useNetworkEnv, useNetworkEnvStore, formatLatency } from '../lib/network-env';
+import { useNetworkEnv, useNetworkOverride, useNetworkEnvStore, formatLatency } from '../lib/network-env';
 
 interface Props {
   node: Node;
@@ -120,6 +120,7 @@ export function ContextMenu({ node, x, y, onClose, onEdit, onDelete, onUngroup, 
   const compact = useIsCompact();
   /** 当前网络环境：在地址列表里标出默认会使用的那个地址 */
   const networkEnv = useNetworkEnv();
+  const networkOverride = useNetworkOverride();
   const latencies = useNetworkEnvStore((s) => s.latencies);
   const [submenu, setSubmenu] = useState<SubmenuKind | null>(null);
   const submenuRef = useRef<SubmenuKind | null>(null);
@@ -353,7 +354,7 @@ export function ContextMenu({ node, x, y, onClose, onEdit, onDelete, onUngroup, 
 
   // ---------------- 移动端：底部操作面板 ----------------
   if (compact) {
-    const picked = node.type === 'link' ? pickNodeAddress(node, networkEnv) : null;
+    const picked = node.type === 'link' ? pickNodeAddress(node, networkOverride, latencies) : null;
     const pickedLatency = picked ? latencies[picked.scope] ?? null : null;
     const subtitle =
       node.type === 'folder'
