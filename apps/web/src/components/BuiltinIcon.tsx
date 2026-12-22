@@ -11,7 +11,7 @@ import intellijSvg from 'simple-icons/icons/intellijidea.svg?raw';
 import shieldsSvg from 'simple-icons/icons/shieldsdotio.svg?raw';
 import leetcodeSvg from 'simple-icons/icons/leetcode.svg?raw';
 import antdesignSvg from 'simple-icons/icons/antdesign.svg?raw';
-import { SITE_BRANDS } from '../lib/brand-icons';
+import { getSiteBrands, loadSiteBrands } from '../lib/site-brands';
 
 interface Props {
   name?: string;
@@ -58,11 +58,22 @@ const CORE_BRANDS: Record<string, BrandSpec> = {
   antdv: { bg: '#0170FE', fg: '#ffffff', path: pathOf(antdesignSvg) },
 };
 
-/** 内置品牌（原有）+ 网址导航站点品牌；同键时以原有品牌为准 */
-const BRANDS: Record<string, BrandSpec> = { ...SITE_BRANDS, ...CORE_BRANDS };
+/** 内置品牌（原有）+ 网址导航站点品牌（按需加载）；同键时以原有品牌为准 */
+function brandsOf(siteBrands: Record<string, BrandSpec> | null): Record<string, BrandSpec> {
+  return { ...(siteBrands ?? {}), ...CORE_BRANDS };
+}
 
-/** 可供选择的内置图标名（供表单 datalist 使用） */
-export const BUILTIN_ICON_KEYS = Object.keys(BRANDS);
+/** 表单 datalist 使用的内置图标名；站点品牌在异步加载完成后自动补齐 */
+export function useBuiltinIconKeys(): string[] {
+  const [siteBrands, setSiteBrands] = useState<Record<string, BrandSpec> | null>(getSiteBrands);
+  useEffect(() => {
+    if (siteBrands) return;
+    let alive = true;
+    void loadSiteBrands().then((loaded) => { if (alive) setSiteBrands(loaded); });
+    return () => { alive = false; };
+  }, [siteBrands]);
+  return Object.keys(brandsOf(siteBrands));
+}
 
 function fallback(name: string) {
   const colors = ['#3b82f6', '#8b5cf6', '#ec4899', '#f59e0b', '#10b981', '#ef4444'];
@@ -89,6 +100,18 @@ function faviconFromSite(siteUrl?: string): string | undefined {
 export function BuiltinIcon({ name, iconName, iconType, iconUrl, iconRef, siteUrl, size = 48, radius = 14 }: Props) {
   const style = { width: size, height: size, borderRadius: radius };
   const [failed, setFailed] = useState(false);
+  const [siteBrands, setSiteBrands] = useState<Record<string, BrandSpec> | null>(getSiteBrands);
+  const key = iconName ?? '';
+  const isCore = Object.prototype.hasOwnProperty.call(CORE_BRANDS, key);
+
+  // 只有用到网址导航品牌图标时才加载品牌 chunk；核心内置图标与无图标名的节点不触发额外请求
+  const needsSiteBrands = key.length > 0 && !isCore && !siteBrands;
+  useEffect(() => {
+    if (!needsSiteBrands) return;
+    let alive = true;
+    void loadSiteBrands().then((loaded) => { if (alive) setSiteBrands(loaded); });
+    return () => { alive = false; };
+  }, [needsSiteBrands]);
 
   // 图标来源变化时重置失败状态，避免换图后仍显示降级图标
   useEffect(() => {
@@ -116,8 +139,7 @@ export function BuiltinIcon({ name, iconName, iconType, iconUrl, iconRef, siteUr
     );
   }
 
-  const key = iconName ?? '';
-  const brand = BRANDS[key];
+  const brand = CORE_BRANDS[key] ?? siteBrands?.[key];
   if (brand) {
     const glyph = Math.round(size * (brand.glyphScale ?? 0.56));
     const GlyphIcon = brand.icon;

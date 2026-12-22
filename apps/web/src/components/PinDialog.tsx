@@ -8,7 +8,7 @@ import {
 } from '@roamtab/shared';
 import { useAppStore } from '../store/useAppStore';
 import { Modal } from './Modal';
-import { BUILTIN_ICON_KEYS, BuiltinIcon } from './BuiltinIcon';
+import { useBuiltinIconKeys, BuiltinIcon } from './BuiltinIcon';
 import { AddressScopeField } from './AddressScope';
 
 interface Props {
@@ -28,6 +28,7 @@ function portLabel(d: Discovery): string {
 }
 
 export function PinDialog({ discovery, onClose }: Props) {
+  const builtinIconKeys = useBuiltinIconKeys();
   const { pinDiscovery, error, clearError } = useAppStore();
   const activeGroupId = useAppStore((s) => s.activeGroupId);
   const [name, setName] = useState('');
@@ -157,7 +158,7 @@ export function PinDialog({ discovery, onClose }: Props) {
                   className={INPUT}
                 />
                 <datalist id="pin-builtin-icon-options">
-                  {BUILTIN_ICON_KEYS.map((k) => (
+                  {builtinIconKeys.map((k) => (
                     <option key={k} value={k} />
                   ))}
                 </datalist>

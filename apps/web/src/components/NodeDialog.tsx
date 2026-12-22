@@ -14,7 +14,7 @@ import {
 import { useAppStore } from '../store/useAppStore';
 import type { NodeUpsert } from '../lib/api';
 import { Modal } from './Modal';
-import { BUILTIN_ICON_KEYS, BuiltinIcon } from './BuiltinIcon';
+import { useBuiltinIconKeys, BuiltinIcon } from './BuiltinIcon';
 import { AddressScopeField, NETWORK_META } from './AddressScope';
 
 interface Props {
@@ -32,6 +32,7 @@ const LABEL = 'mb-3 block text-[13px] font-medium text-slate-600';
 const EMPTY_URLS: Record<NetworkScope, string> = { public4: '', public6: '', lan: '', mesh: '' };
 
 export function NodeDialog({ open, node, onClose, onBrowse }: Props) {
+  const builtinIconKeys = useBuiltinIconKeys();
   const { addNode, editNode, error, clearError } = useAppStore();
   const activeGroupId = useAppStore((s) => s.activeGroupId);
   const [name, setName] = useState('');
@@ -287,7 +288,7 @@ export function NodeDialog({ open, node, onClose, onBrowse }: Props) {
                     className={INPUT}
                   />
                   <datalist id="builtin-icon-options">
-                    {BUILTIN_ICON_KEYS.map((k) => (
+                    {builtinIconKeys.map((k) => (
                       <option key={k} value={k} />
                     ))}
                   </datalist>

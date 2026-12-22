@@ -83,6 +83,30 @@ test.describe('RoamTab 核心链路', () => {
     expect(badImport.status()).toBe(400);
   });
 
+  test('按需加载：首屏只取主包，打开弹窗后才加载对应 chunk', async ({ page }) => {
+    const chunks: string[] = [];
+    page.on('request', (r) => {
+      if (/\/assets\/.*\.js/.test(r.url())) chunks.push(new URL(r.url()).pathname);
+    });
+    await page.goto('/');
+    await expect(page.locator('[data-tile]').first()).toBeVisible();
+    expect(chunks.some((c) => c.includes('SettingsDialog'))).toBe(false);
+    expect(chunks.some((c) => c.includes('AddIconDialog'))).toBe(false);
+    expect(chunks.some((c) => c.includes('brand-icons'))).toBe(false);
+
+    await page.locator('[data-side-rail] button[aria-label="关于 RoamTab"]').click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    expect(chunks.some((c) => c.includes('SettingsDialog'))).toBe(true);
+    await page.locator('button[aria-label="关闭设置"]').click();
+
+    await page.locator('button').filter({ hasText: '添加图标' }).first().click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await expect(page.getByText(/内置 \d+ 个站点/)).toBeVisible();
+    expect(chunks.some((c) => c.includes('AddIconDialog'))).toBe(true);
+    // 网址导航卡片使用站点品牌图标，此时才加载品牌 chunk
+    await expect.poll(() => chunks.some((c) => c.includes('brand-icons'))).toBe(true);
+  });
+
   test('搜索栏与设置中心可交互', async ({ page }) => {
     await page.goto('/');
     const search = page.getByPlaceholder('搜索或输入网址');

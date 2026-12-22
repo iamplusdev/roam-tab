@@ -505,7 +505,7 @@ DSM 内置反向代理：来源 `roamtab.example.com` / 目标 `http://localhost
 2. **纯函数单测（已落地）**：`cmpHlc` / `nowHlc` / `observeHlc` / `mergeRecords` / `mergeOrders` / `applyTombstones` / `repairTree`，另含地址归一化与统一网络优先级/可达性选择；共 30 项，由 CI 执行。
 3. **WebDAV 兼容性矩阵（待补）**：坚果云、Nextcloud、Baikal 等，验证 ETag 能力探测与两条降级路径。
 4. **扫描单测（待补）**：用固定 `containers/json` fixture 验证名称与端口提取；验证代理对非白名单路径返回 403。
-5. **E2E（Playwright，部分落地）**：`e2e/app.spec.ts` 使用系统 Chrome + 独立数据库覆盖首屏、API 边界、凭据脱敏、单/多地址右键菜单、畸形请求拒绝、搜索与设置中心；CI 中自动执行。拖拽三场景、固定发现项、导入导出用例待补。
+5. **E2E（Playwright，部分落地）**：`e2e/app.spec.ts` 使用系统 Chrome + 独立数据库覆盖首屏、API 边界、凭据脱敏、单/多地址右键菜单、畸形请求拒绝、按需加载、搜索与设置中心；CI 中自动执行。拖拽三场景、固定发现项、导入导出用例待补。
 
 ---
 
@@ -513,7 +513,7 @@ DSM 内置反向代理：来源 `roamtab.example.com` / 目标 `http://localhost
 
 | 项 | 目标 | 验收方法 |
 | :-- | :-- | :-- |
-| 首屏加载 | NAS 本地 < 1s 可交互 | 本地网络实测 |
+| 首屏加载 | NAS 本地 < 1s 可交互 | 本地网络实测；Vite 构建产物主包约 110KB gzip（设置/网址导航/编辑弹窗与品牌图标按需加载） |
 | 拖拽 | 60fps，无明显卡顿 | 开发者工具 Performance 录制 |
 | 扫描 | 100 容器 < 2s | 构造 fixture 实测 |
 | 同步收敛 | 属性测试全通过；冲突可在 UI 查到 | Vitest + 手动多端模拟 |

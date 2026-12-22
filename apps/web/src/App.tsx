@@ -1,16 +1,21 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { FolderPlus, Settings, X } from 'lucide-react';
 import { Backdrop } from './components/Backdrop';
 import { Clock } from './components/Clock';
 import { SearchBar } from './components/SearchBar';
 import { IconGrid } from './components/IconGrid';
 import { SideRail } from './components/SideRail';
-import { SettingsDialog, type SettingsSection } from './components/SettingsDialog';
+import type { SettingsSection } from './components/SettingsDialog';
 import { Quote } from './components/Quote';
 import { NetworkBadge } from './components/NetworkBadge';
 import { TokenDialog } from './components/TokenDialog';
 import { useNetworkMonitor } from './lib/network-env';
 import { useAppStore } from './store/useAppStore';
+
+// 设置中心约 80KB 源码且首屏不需要，打开时再加载
+const SettingsDialog = lazy(() =>
+  import('./components/SettingsDialog').then((m) => ({ default: m.SettingsDialog })),
+);
 
 /** 把主题色（#rrggbb）转成半透明色，生成浅底/描边等派生 CSS 变量 */
 function hexToRgba(hex: string, alpha: number): string | null {
@@ -208,7 +213,11 @@ export default function App() {
         </button>
       )}
 
-      <SettingsDialog open={settingsOpen} initialSection={settingsSection} onClose={closeSettings} />
+      {settingsOpen && (
+        <Suspense fallback={null}>
+          <SettingsDialog open initialSection={settingsSection} onClose={closeSettings} />
+        </Suspense>
+      )}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DndContext,
   DragOverlay,
@@ -26,14 +26,20 @@ import { useNetworkOverride, useNetworkReachability } from '../lib/network-env';
 import { SortableTile, TileContent, type TileDropState } from './SortableTile';
 import { FolderGroup } from './FolderGroup';
 import { ContextMenu } from './ContextMenu';
-import { NodeDialog } from './NodeDialog';
-import { AddIconDialog } from './AddIconDialog';
 import { GroupDialog } from './GroupDialog';
 import { GroupDropBar, GROUP_DROP_PREFIX } from './GroupDropBar';
 import { buildGridSlots, gridSlotAtPoint, gridCellRect } from '../lib/grid-slots';
 import { useGridColumns } from '../lib/useGridColumns';
 import { BlankMenu } from './BlankMenu';
 import { getIconGridMetrics } from '../lib/icon-grid';
+
+// 网址导航目录（约 31KB 站点数据）与编辑弹窗只在用户打开时加载，不占首屏
+const AddIconDialog = lazy(() =>
+  import('./AddIconDialog').then((m) => ({ default: m.AddIconDialog })),
+);
+const NodeDialog = lazy(() =>
+  import('./NodeDialog').then((m) => ({ default: m.NodeDialog })),
+);
 
 interface MenuState {
   node: Node;
@@ -1034,23 +1040,35 @@ export function IconGrid() {
         />
       )}
 
-      <AddIconDialog
-        open={pickerOpen}
-        onClose={() => setPickerOpen(false)}
-        onCustom={() => {
-          setPickerOpen(false);
-          setAdding(true);
-        }}
-      />
-      <NodeDialog
-        open={adding}
-        onClose={() => setAdding(false)}
-        onBrowse={() => {
-          setAdding(false);
-          setPickerOpen(true);
-        }}
-      />
-      <NodeDialog open={!!editing} node={editing} onClose={() => setEditing(null)} />
+      {pickerOpen && (
+        <Suspense fallback={null}>
+          <AddIconDialog
+            open
+            onClose={() => setPickerOpen(false)}
+            onCustom={() => {
+              setPickerOpen(false);
+              setAdding(true);
+            }}
+          />
+        </Suspense>
+      )}
+      {adding && (
+        <Suspense fallback={null}>
+          <NodeDialog
+            open
+            onClose={() => setAdding(false)}
+            onBrowse={() => {
+              setAdding(false);
+              setPickerOpen(true);
+            }}
+          />
+        </Suspense>
+      )}
+      {editing && (
+        <Suspense fallback={null}>
+          <NodeDialog open node={editing} onClose={() => setEditing(null)} />
+        </Suspense>
+      )}
       <GroupDialog
         open={groupDialog !== null}
         mode={groupDialog?.mode === 'rename' ? 'rename' : 'create'}

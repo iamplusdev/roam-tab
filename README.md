@@ -75,6 +75,7 @@ Docker 部署的自托管起始页：聚合搜索、图标管理、文件夹拖�
 - 前端：React 18 + Vite + TypeScript + Tailwind CSS + Zustand
 - 后端：Fastify + TypeScript + better-sqlite3 + Drizzle ORM
 - 包管理：pnpm workspace（Node ≥ 22）
+- 加载策略：设置中心、网址导航、编辑弹窗与品牌图标库按交互懒加载；首屏主包约 110KB gzip（拆分前 192KB），无站点品牌图标时不会下载 48KB gzip 的品牌 chunk
 
 ## 本地开发
 
@@ -100,7 +101,7 @@ corepack pnpm test:e2e         # Playwright E2E（系统 Chrome，独立 DB 与 
 corepack pnpm verify           # 以上四步一次跑完
 ```
 
-合并引擎的属性测试（fast-check）会随机生成操作序列，验证任意顺序下多端收敛、墓碑不复活、修复后树无环——这是同步正确性的主要保障，改动合并逻辑后务必运行。GitHub Actions（`.github/workflows/ci.yml`）在 push / PR 时执行同样四步；E2E 覆盖首屏、API 边界、凭据脱敏、单/多地址右键菜单、畸形请求拒绝、搜索与设置中心，使用 `.workbuddy/tmp/e2e/` 下的独立数据库，不影响本地预览数据。
+合并引擎的属性测试（fast-check）会随机生成操作序列，验证任意顺序下多端收敛、墓碑不复活、修复后树无环——这是同步正确性的主要保障，改动合并逻辑后务必运行。GitHub Actions（`.github/workflows/ci.yml`）在 push / PR 时执行同样四步；E2E 覆盖首屏、API 边界、凭据脱敏、单/多地址右键菜单、畸形请求拒绝、按需加载、搜索与设置中心，使用 `.workbuddy/tmp/e2e/` 下的独立数据库，不影响本地预览数据。
 
 ## 数据库迁移
 
