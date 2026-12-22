@@ -158,6 +158,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(bundle),
     }),
+  uploadIcon: (input: { filename: string; mime: string; data: string }) =>
+    request<{ ref: string; mime: string; size: number }>('/icons', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
   scanContainers: (refresh = false) =>
     request<ScanResult>(`/scan/containers${refresh ? '?refresh=1' : ''}`),
   pinDiscovery: (id: string, input: PinInput) =>

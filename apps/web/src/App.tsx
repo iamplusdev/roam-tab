@@ -10,6 +10,7 @@ import { Quote } from './components/Quote';
 import { NetworkBadge } from './components/NetworkBadge';
 import { TokenDialog } from './components/TokenDialog';
 import { useNetworkMonitor } from './lib/network-env';
+import { subscribeRealtime } from './lib/realtime';
 import { useAppStore } from './store/useAppStore';
 
 // 设置中心约 80KB 源码且首屏不需要，打开时再加载
@@ -42,7 +43,7 @@ const SECTION_IDS: SettingsSection[] = [
 ];
 
 export default function App() {
-  const { load, loading, error, clearError, nodes, syncNow, refreshSync, settings } = useAppStore();
+  const { load, loading, error, clearError, nodes, syncNow, refreshSync, settings, offline } = useAppStore();
   const [settingsOpen, setSettingsOpen] = useState(
     () => window.location.hash === '#settings' || window.location.hash === '#dock',
   );
@@ -57,6 +58,28 @@ export default function App() {
   useEffect(() => {
     void load();
     void refreshSync();
+    // PWA 离线缓存：仅生产构建注册，交由 sw.js 缓存静态资源
+    if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+      const swUrl = `${(import.meta.env.BASE_URL || '/').replace(/\/?$/, '/')}sw.js`;
+      void navigator.serviceWorker.register(swUrl).catch(() => { /* 不支持时忽略 */ });
+    }
+  }, [load, refreshSync]);
+
+  // 服务端变更推送：多设备 / 后台 WebDAV 同步后按需刷新，短时间内多次事件合并为一次
+  useEffect(() => {
+    let timer: number | null = null;
+    const stop = subscribeRealtime(() => {
+      if (timer !== null) return;
+      timer = window.setTimeout(() => {
+        timer = null;
+        void load({ silent: true });
+        void refreshSync();
+      }, 250);
+    });
+    return () => {
+      stop();
+      if (timer !== null) window.clearTimeout(timer);
+    };
   }, [load, refreshSync]);
 
   // 网络分析：启动后探测图标配置的局域网/组网地址，得出当前网络环境
@@ -129,6 +152,23 @@ export default function App() {
         {settings.search.show && (
           <div className="mt-4 flex w-full justify-center sm:mt-7">
             <SearchBar />
+          </div>
+        )}
+
+        {/* 离线提示：服务不可达时展示本地快照，说明只读状态并提供重试 */}
+        {offline && (
+          <div
+            role="status"
+            className="mt-5 flex w-full max-w-[560px] items-center justify-between gap-3 rounded-2xl border border-amber-300/40 bg-amber-400/25 px-4 py-2.5 text-sm text-white shadow-lg backdrop-blur-xl"
+          >
+            <span>当前离线，正在展示本地快照（只读浏览）</span>
+            <button
+              type="button"
+              onClick={() => { void load(); void refreshSync(); }}
+              className="shrink-0 rounded-lg border border-white/40 px-2 py-1 text-xs transition hover:bg-white/15"
+            >
+              重试连接
+            </button>
           </div>
         )}
 

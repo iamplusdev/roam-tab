@@ -15,6 +15,8 @@ import { seedIfEmpty } from './seed.js';
 import { HttpError } from './http-error.js';
 import { createAccessGuard } from './auth.js';
 import { SecretStore, migrateLegacyWebDavPassword } from './services/secret-store.js';
+import { IconService } from './services/icon-service.js';
+import { RealtimeBus, type ChangeKind } from './realtime.js';
 
 export interface BuildAppOptions {
   dbPath?: string;
@@ -86,7 +88,9 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
 
   const nodeService = new NodeService(db, hlc);
   const scanService = new ScanService(db, process.env.ROAMTAB_DOCKER_PROXY_URL ?? null);
-  const syncService = new SyncService(db, hlc, secrets);
+  const events = new RealtimeBus();
+  const syncService = new SyncService(db, hlc, secrets, () => events.publish('sync'));
+  const iconService = new IconService(db, resolve(dirname(resolve(dbPath)), 'icons'));
 
   app.addHook('onClose', async () => {
     syncService.stopAutoSync();
@@ -112,7 +116,19 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     strictOrigin: process.env.ROAMTAB_STRICT_ORIGIN !== '0',
   }));
 
-  await registerApi(app, { db, nodeService, scanService, syncService, secrets, basePath });
+  // 写操作成功后广播变更：前端据此按需刷新，取代定时轮询全量数据
+  app.addHook('onResponse', (request, reply, done) => {
+    if (reply.statusCode < 400 && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method)) {
+      const url = request.url.split('?')[0];
+      if (url.startsWith(`${basePath}/api/`)) {
+        const kind: ChangeKind = url.includes('/settings') ? 'settings' : url.includes('/sync/') ? 'sync' : 'nodes';
+        events.publish(kind);
+      }
+    }
+    done();
+  });
+
+  await registerApi(app, { db, nodeService, scanService, syncService, secrets, iconService, events, basePath });
 
   // 启动自动同步轮询（WebDAV 未启用时自动跳过）
   syncService.startAutoSync();

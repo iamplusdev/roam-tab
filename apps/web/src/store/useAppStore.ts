@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { IconGroup, Node, Settings, SettingsPatch, SearchEngine, ExportBundle } from '@roamtab/shared';
 import { DEFAULT_GROUP_ID, DEFAULT_SETTINGS, mergeSettings } from '@roamtab/shared';
+import { readLocalSnapshot, saveLocalSnapshot } from '../lib/local-snapshot';
 import {
   api,
   type ScanResult,
@@ -18,6 +19,8 @@ interface AppState {
   activeGroupId: string;
   loading: boolean;
   error: string | null;
+  /** API 不可达时展示本地快照（只读浏览） */
+  offline: boolean;
 
   // RoamDock 扫描状态
   scan: ScanResult | null;
@@ -88,6 +91,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   activeGroupId: readActiveGroup(),
   loading: true,
   error: null,
+  offline: false,
   scan: null,
   scanning: false,
   syncStatus: null,
@@ -105,10 +109,30 @@ export const useAppStore = create<AppState>((set, get) => ({
       const saved = get().activeGroupId;
       const activeGroupId = groups.some((g) => g.id === saved) ? saved : groups[0].id;
       writeActiveGroup(activeGroupId);
-      set({ nodes, settings, activeGroupId, loading: false });
+      saveLocalSnapshot(nodes, settings);
+      set({ nodes, settings, activeGroupId, loading: false, offline: false });
       return true;
     } catch (err) {
-      set({ error: errMsg(err, '加载失败'), loading: false });
+      // 服务不可达时用最近一次成功加载的本地快照渲染，避免首屏空白
+      const snapshot = readLocalSnapshot();
+      if (snapshot) {
+        const groups =
+          Array.isArray(snapshot.settings.groups) && snapshot.settings.groups.length > 0
+            ? snapshot.settings.groups
+            : DEFAULT_SETTINGS.groups;
+        const saved = get().activeGroupId;
+        const activeGroupId = groups.some((g) => g.id === saved) ? saved : groups[0].id;
+        set({
+          nodes: snapshot.nodes,
+          settings: snapshot.settings,
+          activeGroupId,
+          loading: false,
+          offline: true,
+          error: null,
+        });
+      } else {
+        set({ error: errMsg(err, '加载失败'), loading: false, offline: true });
+      }
       return false;
     }
   },

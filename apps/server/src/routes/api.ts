@@ -3,8 +3,10 @@ import { desc, eq, inArray } from 'drizzle-orm';
 import type { DB } from '../db/index.js';
 import { settings, conflictLog, backups } from '../db/schema.js';
 import type { SecretStore } from '../services/secret-store.js';
+import type { IconService } from '../services/icon-service.js';
+import type { RealtimeBus } from '../realtime.js';
 import {
-  settingsBody, nodeCreateBody, nodePatchBody, reorderBody, groupBody, groupIdBody, importBody, pinBody,
+  settingsBody, nodeCreateBody, nodePatchBody, reorderBody, groupBody, groupIdBody, importBody, pinBody, iconUploadBody,
 } from './schemas.js';
 import { NodeService } from '../services/node-service.js';
 import { ScanService } from '../services/scan-service.js';
@@ -29,6 +31,8 @@ export interface ApiOptions {
   scanService: ScanService;
   syncService: SyncService;
   secrets: SecretStore;
+  iconService: IconService;
+  events: RealtimeBus;
   basePath: string;
 }
 
@@ -46,7 +50,7 @@ function mergeSettingsCompat(current: Settings, rawPatch: unknown): Settings {
 }
 
 export async function registerApi(app: FastifyInstance, opts: ApiOptions) {
-  const { db, nodeService, scanService, syncService, secrets, basePath } = opts;
+  const { db, nodeService, scanService, syncService, secrets, iconService, events, basePath } = opts;
   const prefix = `${basePath}/api`.replace(/\/+/g, '/');
 
   function readSettings(): Settings {
@@ -67,6 +71,25 @@ export async function registerApi(app: FastifyInstance, opts: ApiOptions) {
       .onConflictDoUpdate({ target: settings.key, set: { valueJson } })
       .run();
   }
+
+  // ---------- 实时变更推送（SSE） ----------
+  app.get(`${prefix}/events`, async (request, reply) => {
+    reply.hijack();
+    const raw = reply.raw;
+    raw.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    });
+    raw.write(`data: ${JSON.stringify({ kind: 'connected', ts: Date.now() })}\n\n`);
+    const unsubscribe = events.subscribe((payload) => { raw.write(`data: ${payload}\n\n`); });
+    const heartbeat = setInterval(() => { raw.write(': ping\n\n'); }, 25_000);
+    request.raw.on('close', () => {
+      clearInterval(heartbeat);
+      unsubscribe();
+    });
+  });
 
   // ---------- settings ----------
   app.get(`${prefix}/settings`, async () => publicSettings(readSettings()));
@@ -346,5 +369,21 @@ export async function registerApi(app: FastifyInstance, opts: ApiOptions) {
     });
     reply.code(201);
     return node;
+  });
+
+  // ---------- 上传图标（本地资产，不进入 WebDAV 快照） ----------
+  app.post(`${prefix}/icons`, { schema: { body: iconUploadBody } }, async (request, reply) => {
+    const result = iconService.upload((request.body ?? {}) as Record<string, unknown>);
+    reply.code(201);
+    return result;
+  });
+
+  app.get(`${basePath}/api-icons/:ref`, async (request, reply) => {
+    const { ref } = request.params as { ref: string };
+    const found = iconService.read(ref);
+    if (!found) return reply.code(404).send({ error: '图标不存在' });
+    reply.header('Cache-Control', 'public, max-age=31536000, immutable');
+    reply.type(found.mime);
+    return reply.send(found.body);
   });
 }

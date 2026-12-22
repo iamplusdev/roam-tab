@@ -505,7 +505,7 @@ DSM 内置反向代理：来源 `roamtab.example.com` / 目标 `http://localhost
 2. **纯函数单测（已落地）**：`cmpHlc` / `nowHlc` / `observeHlc` / `mergeRecords` / `mergeOrders` / `applyTombstones` / `repairTree`，另含地址归一化与统一网络优先级/可达性选择；共 30 项，由 CI 执行。
 3. **WebDAV 兼容性矩阵（待补）**：坚果云、Nextcloud、Baikal 等，验证 ETag 能力探测与两条降级路径。
 4. **扫描单测（待补）**：用固定 `containers/json` fixture 验证名称与端口提取；验证代理对非白名单路径返回 403。
-5. **E2E（Playwright，部分落地）**：`e2e/app.spec.ts` 使用系统 Chrome + 独立数据库覆盖首屏、API 边界、凭据脱敏、单/多地址右键菜单、畸形请求拒绝、按需加载、搜索与设置中心；CI 中自动执行。拖拽三场景、固定发现项、导入导出用例待补。
+5. **E2E（Playwright，部分落地）**：`e2e/app.spec.ts` 使用系统 Chrome + 独立数据库，10 项用例覆盖首屏、API 边界、凭据脱敏、单/多地址右键菜单、畸形请求拒绝、按需加载、上传图标、PWA 离线快照、状态推送、搜索与设置中心；CI 中自动执行。拖拽三场景、固定发现项、导入导出用例待补。
 
 ---
 
@@ -549,9 +549,9 @@ DSM 内置反向代理：来源 `roamtab.example.com` / 目标 `http://localhost
 
 ### 13.2 待定项
 
-- 上传图标是否纳入 WebDAV 同步（建议初版仅同步元数据，图标文件后置）；
+- ~~上传图标是否纳入 WebDAV 同步~~ → **已定：不纳入**。图标文件为本地资产（内容哈希存储于 `data/icons/`、`icon_files` 表），快照只同步 `iconRef` 元数据；他端缺文件时前端降级为首字母图标，避免改动快照格式与 HLC 合并引擎。
 - WebDAV 能力探测失败时的默认策略（提示 vs 只读模式）；
-- 是否提供内置图标库离线包；
+- ~~是否提供内置图标库离线包~~ → **已定**：simple-icons 矢量内联，站点品牌库拆为按需 chunk，随 PWA 静态缓存离线可用；
 - NAS 多 Docker 主机支持（初版仅本机 socket）；
 - 二级认证方式（Basic Auth vs 反代层 SSO）。
 
@@ -561,4 +561,4 @@ DSM 内置反向代理：来源 `roamtab.example.com` / 目标 `http://localhost
 
 初版架构收敛为：**React SPA + Fastify/SQLite 后端 + 极简 Docker 只读代理（仅名称与端口）+ WebDAV HLC 四阶段合并 + NAS 反向代理统一入口**。
 
-三条主线依次落地：搜索与图标管理 → 文件夹拖拽 → 容器扫描；随后接入 WebDAV 同步。核心不变量是：**SQLite 保证本地可用，WebDAV 保证多端收敛，HLC 保证合并正确，反向代理保证安全访问**。内外网自动切换推迟到后续版本，届时在已有单一 `url` 之上扩展候选地址，不影响现有数据模型。
+三条主线依次落地：搜索与图标管理 → 文件夹拖拽 → 容器扫描；随后接入 WebDAV 同步。核心不变量是：**SQLite 保证本地可用，WebDAV 保证多端收敛，HLC 保证合并正确，反向代理保证安全访问**。原计划推迟的「多网地址自动切换」已落地为四范围地址表 + 延迟探测 + 统一优先级策略；额外补齐了可选 API 令牌与凭据加密、PWA 离线快照、上传图标、SSE 状态推送与 CI/E2E 闭环。

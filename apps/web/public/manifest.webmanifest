@@ -1,0 +1,14 @@
+{
+  "name": "RoamTab · 漫签",
+  "short_name": "RoamTab",
+  "description": "网络漫游，一页归位：自托管的起始页与多网地址导航",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#2f7cf6",
+  "icons": [
+    { "src": "./logo-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./logo.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

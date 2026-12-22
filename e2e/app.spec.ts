@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 
 const ORIGIN = 'http://127.0.0.1:3100';
 
@@ -105,6 +106,62 @@ test.describe('RoamTab 核心链路', () => {
     expect(chunks.some((c) => c.includes('AddIconDialog'))).toBe(true);
     // 网址导航卡片使用站点品牌图标，此时才加载品牌 chunk
     await expect.poll(() => chunks.some((c) => c.includes('brand-icons'))).toBe(true);
+  });
+
+  test('上传图标：哈希去重、节点引用与静态资源读取', async ({ page, request }) => {
+    const data = `data:image/png;base64,${readFileSync('apps/web/public/favicon-16.png').toString('base64')}`;
+    const up = await request.post('/api/icons', { data: { filename: 'e2e.png', mime: 'image/png', data } });
+    expect(up.status()).toBe(201);
+    const { ref } = await up.json();
+    expect(ref).toMatch(/^[a-f0-9]{64}\.png$/);
+
+    const img = await request.get(`/api-icons/${ref}`);
+    expect(img.status()).toBe(200);
+    expect(img.headers()['content-type']).toContain('image/png');
+    expect(img.headers()['cache-control']).toContain('immutable');
+
+    const created = await request.post('/api/nodes', {
+      data: {
+        name: 'E2E 上传图标', type: 'link', url: 'https://example.com',
+        iconType: 'upload', iconRef: ref,
+      },
+    });
+    const node = await created.json();
+    await page.goto('/');
+    const icon = page.locator(`[data-tile="${node.id}"] img`);
+    await expect(icon).toBeVisible();
+    expect(await icon.getAttribute('src')).toContain(ref);
+
+    const bad = await request.post('/api/icons', { data: { mime: 'text/html', data: 'PGh0bWw+' } });
+    expect(bad.status()).toBe(400);
+  });
+
+  test('PWA 与离线快照：资源可用、API 中断时仍能渲染', async ({ page, request }) => {
+    const manifest = await request.get('/manifest.webmanifest');
+    expect(manifest.ok()).toBeTruthy();
+    expect((await manifest.json()).name).toContain('RoamTab');
+    const sw = await request.get('/sw.js');
+    expect(sw.ok()).toBeTruthy();
+
+    await page.goto('/');
+    await expect(page.locator('[data-tile]').first()).toBeVisible();
+    // 模拟自托管服务停机：所有 API 请求失败，页面应回退到最近一次本地快照
+    await page.route('**/api/**', (route) => route.abort());
+    await page.reload();
+    await expect(page.getByText('当前离线', { exact: false })).toBeVisible();
+    await expect(page.locator('[data-tile]').first()).toBeVisible();
+  });
+
+  test('状态推送：另一端写操作后页面自动刷新（无需轮询）', async ({ page, request }) => {
+    await page.goto('/');
+    await expect(page.locator('[data-tile]').first()).toBeVisible();
+    // 等待 SSE 连接建立
+    await page.waitForTimeout(500);
+    const created = await request.post('/api/nodes', {
+      data: { name: 'E2E 推送节点', type: 'link', url: 'https://example.com' },
+    });
+    const node = await created.json();
+    await expect(page.locator(`[data-tile="${node.id}"]`)).toBeVisible({ timeout: 10_000 });
   });
 
   test('搜索栏与设置中心可交互', async ({ page }) => {

@@ -95,6 +95,16 @@ export const importBody = {
   },
 };
 
+export const iconUploadBody = {
+  type: 'object' as const,
+  required: ['mime', 'data'],
+  properties: {
+    filename: { type: 'string' as const, maxLength: 200 },
+    mime: { type: 'string' as const, maxLength: 100 },
+    data: { type: 'string' as const, maxLength: 700_000 },
+  },
+};
+
 export const pinBody = {
   type: 'object' as const,
   required: ['url'],

@@ -12,7 +12,7 @@ import {
   type NodeUrls,
 } from '@roamtab/shared';
 import { useAppStore } from '../store/useAppStore';
-import type { NodeUpsert } from '../lib/api';
+import { api, type NodeUpsert } from '../lib/api';
 import { Modal } from './Modal';
 import { useBuiltinIconKeys, BuiltinIcon } from './BuiltinIcon';
 import { AddressScopeField, NETWORK_META } from './AddressScope';
@@ -42,6 +42,9 @@ export function NodeDialog({ open, node, onClose, onBrowse }: Props) {
   const [iconType, setIconType] = useState<IconType>('builtin');
   const [iconName, setIconName] = useState('');
   const [iconUrl, setIconUrl] = useState('');
+  const [iconRef, setIconRef] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [urlInvalid, setUrlInvalid] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -66,6 +69,8 @@ export function NodeDialog({ open, node, onClose, onBrowse }: Props) {
     setIconType(node?.iconType ?? 'builtin');
     setIconName(node?.iconName ?? '');
     setIconUrl(node?.iconUrl ?? '');
+    setIconRef(node?.iconType === 'upload' ? (node.iconRef ?? '') : '');
+    setUploadError(null);
   }, [open, node, clearError]);
 
   if (!open) return null;
@@ -89,7 +94,32 @@ export function NodeDialog({ open, node, onClose, onBrowse }: Props) {
       break;
     }
   }
-  const hasPreview = Boolean(name.trim() || iconName.trim() || iconUrl.trim() || iconType === 'favicon');
+  const hasPreview = Boolean(name.trim() || iconName.trim() || iconUrl.trim() || iconRef || iconType === 'favicon');
+
+  const pickIcon = async (file: File | undefined) => {
+    if (!file) return;
+    const allowed = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/svg+xml'];
+    if (!allowed.includes(file.type) || file.size > 512 * 1024) {
+      setUploadError('仅支持 512KB 以内的 PNG / JPEG / WebP / GIF / SVG');
+      return;
+    }
+    setUploading(true);
+    setUploadError(null);
+    try {
+      const data = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error('读取文件失败'));
+        reader.readAsDataURL(file);
+      });
+      const result = await api.uploadIcon({ filename: file.name, mime: file.type, data });
+      setIconRef(result.ref);
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : '上传失败');
+    } finally {
+      setUploading(false);
+    }
+  };
 
   const submit = async () => {
     if (!name.trim() || saving) return;
@@ -134,6 +164,7 @@ export function NodeDialog({ open, node, onClose, onBrowse }: Props) {
       // null 表示清空；编辑时可以把原先填过的图标名 / favicon 地址清掉
       iconName: iconName.trim() ? iconName.trim() : null,
       iconUrl: iconUrl.trim() ? iconUrl.trim() : null,
+      iconRef: iconType === 'upload' && iconRef ? iconRef : null,
       url: type === 'link' ? linkUrl : null,
       // 新建的图标归入当前分组；编辑时不改变所属分组
       groupId: node ? undefined : activeGroupId,
@@ -177,6 +208,7 @@ export function NodeDialog({ open, node, onClose, onBrowse }: Props) {
                   iconName={iconName}
                   iconType={iconType}
                   iconUrl={iconUrl}
+                  iconRef={iconType === 'upload' ? iconRef : undefined}
                   siteUrl={previewUrl}
                   size={44}
                   radius={13}
@@ -275,9 +307,25 @@ export function NodeDialog({ open, node, onClose, onBrowse }: Props) {
                 >
                   <option value="builtin">内置 / 首字母</option>
                   <option value="favicon">外部 favicon</option>
+                  <option value="upload">上传图标</option>
                 </select>
               </label>
-              {iconType === 'builtin' ? (
+              {iconType === 'upload' ? (
+                <div className="block text-[13px] font-medium text-slate-600">
+                  本地图片
+                  <label className={`${INPUT} flex cursor-pointer items-center justify-between gap-2`}>
+                    <span className="truncate text-slate-500">
+                      {uploading ? '上传中…' : iconRef ? '已上传 · 点击可更换' : '选择图片（≤512KB）'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+                      className="hidden"
+                      onChange={(e) => { void pickIcon(e.target.files?.[0]); e.target.value = ''; }}
+                    />
+                  </label>
+                </div>
+              ) : iconType === 'builtin' ? (
                 <label className="block text-[13px] font-medium text-slate-600">
                   内置图标名
                   <input
@@ -309,6 +357,14 @@ export function NodeDialog({ open, node, onClose, onBrowse }: Props) {
               <p className="-mt-1 mb-3 text-[11px] leading-relaxed text-slate-400">
                 留空时会尝试加载站点根目录的 /favicon.ico；局域网 / 组网站点需当前设备可访问，加载失败自动降级为首字母图标。
               </p>
+            )}
+            {iconType === 'upload' && (
+              <p className="-mt-1 mb-3 text-[11px] leading-relaxed text-slate-400">
+                上传的图标保存在本机服务端、按内容哈希去重，不纳入 WebDAV 同步；其它设备缺少该文件时会自动降级为首字母图标。
+              </p>
+            )}
+            {uploadError && (
+              <p className="-mt-1 mb-3 text-[11px] text-red-500">{uploadError}</p>
             )}
           </>
         ) : (

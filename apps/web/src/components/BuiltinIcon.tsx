@@ -39,6 +39,8 @@ interface BrandSpec {
 }
 
 const pathOf = (svg: string) => /<path[^>]*\bd="([^"]+)"/.exec(svg)?.[1] ?? '';
+/** 上传图标走静态资源路由，需跟随反代子路径部署 */
+const ICON_BASE = `${(import.meta.env.BASE_URL || '/').replace(/\/?$/, '/')}api-icons/`;
 
 /** 常见内置品牌的官方图形，让图标页更接近 iTab 的彩色应用图标观感 */
 const CORE_BRANDS: Record<string, BrandSpec> = {
@@ -120,7 +122,7 @@ export function BuiltinIcon({ name, iconName, iconType, iconUrl, iconRef, siteUr
 
   const imgSrc =
     iconType === 'upload' && iconRef
-      ? `/api-icons/${encodeURIComponent(iconRef)}`
+      ? `${ICON_BASE}${encodeURIComponent(iconRef)}`
       : iconType === 'favicon'
         ? iconUrl || faviconFromSite(siteUrl)
         : undefined;

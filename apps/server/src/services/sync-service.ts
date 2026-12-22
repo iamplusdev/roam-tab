@@ -48,6 +48,7 @@ export class SyncService {
     private db: DB,
     private hlc: HlcGenerator,
     private secrets: SecretStore,
+    private onChange?: () => void,
   ) {}
 
   // ---------- 凭据与配置 ----------
@@ -276,6 +277,8 @@ export class SyncService {
       // 本地写即落库，队列充当"未同步标记"；同步成功后清空表示已提交
       this.db.delete(opQueue).run();
       this.backoffMs = MIN_INTERVAL_MS;
+      // 后台自动同步可能合并了远端数据，通知前端按需刷新（前端调用 /sync/* 时由 onResponse 广播）
+      this.onChange?.();
       return { ok: true, action, conflicts: totalConflicts };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
