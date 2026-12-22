@@ -487,12 +487,13 @@ DSM 内置反向代理：来源 `roamtab.example.com` / 目标 `http://localhost
 | 风险 | 措施 |
 | :-- | :-- |
 | Docker API 权限过大 | 极简默认拒绝代理，仅 `GET /containers/json`；不暴露 inspect，消除 Env 泄露 |
-| WebDAV 凭据泄露 | 仅后端保存、API 脱敏、导出与同步快照均不含密码；建议应用专用密码 |
+| WebDAV 凭据泄露 | 仅后端保存、AES-256-GCM 加密存 `app_secrets`（密钥为 `<DB>.key` 或 `ROAMTAB_SECRET_KEY`）、API 脱敏、导出与同步快照均不含密码；旧版 `sync_state.etag` 明文启动时自动迁移抹除；建议应用专用密码 |
 | 同步覆盖丢失 | If-Match + 412 合并 + HLC 记录级裁决 + 永久墓碑 + 冲突日志 |
 | 上传图标恶意文件 | 限制类型与大小，按内容哈希存储，不执行 |
 | 发现项污染同步 | Discovery 不参与 WebDAV |
 | XSS | 图标 URL 与名称输出转义，限制 `javascript:` 等协议 |
-| 公网暴露 | 反代 TLS + Basic Auth；应用本身不监听公网端口 |
+| 任意网页发起写操作 | 写操作同源 `Origin` 校验（无 Origin 的服务端调用放行），`ROAMTAB_ALLOWED_ORIGINS` 白名单放行跨域写，`ROAMTAB_STRICT_ORIGIN=0` 可关闭；CORS 跨域读仍全放行 |
+| 公网暴露 | 反代 TLS + Basic Auth，或应用内可选 `ROAMTAB_API_TOKEN`（Bearer / `X-RoamTab-Token`，health 除外）；建议仅内网/VPN 访问 |
 
 **删除项**：混合内容、HTTP 候选过滤（C1 后不再有浏览器直连内网服务的场景）。
 
@@ -500,11 +501,11 @@ DSM 内置反向代理：来源 `roamtab.example.com` / 目标 `http://localhost
 
 ## 10. 测试策略（新增）
 
-1. **合并引擎属性测试（最关键）**：随机生成操作序列并以不同顺序/交错投放，断言所有端收敛到同一快照；覆盖墓碑不复活、环修复、结构冲突。
-2. **纯函数单测**：`cmpHlc` / `nowHlc` / `observeHlc` / `mergeRecords` / `mergeOrders` / `applyTombstones` / `repairTree`。
-3. **WebDAV 兼容性矩阵**：坚果云、Nextcloud、Baikal 等，验证 ETag 能力探测与两条降级路径。
-4. **扫描单测**：用固定 `containers/json` fixture 验证名称与端口提取；验证代理对非白名单路径返回 403。
-5. **E2E（Playwright）**：搜索、拖拽三场景、固定发现项、导入导出。
+1. **合并引擎属性测试（最关键，已落地）**：随机生成操作序列并以不同顺序/交错投放，断言所有端收敛到同一快照；覆盖墓碑不复活、环修复、结构冲突。
+2. **纯函数单测（已落地）**：`cmpHlc` / `nowHlc` / `observeHlc` / `mergeRecords` / `mergeOrders` / `applyTombstones` / `repairTree`，另含地址归一化与统一网络优先级/可达性选择；共 30 项，由 CI 执行。
+3. **WebDAV 兼容性矩阵（待补）**：坚果云、Nextcloud、Baikal 等，验证 ETag 能力探测与两条降级路径。
+4. **扫描单测（待补）**：用固定 `containers/json` fixture 验证名称与端口提取；验证代理对非白名单路径返回 403。
+5. **E2E（Playwright，部分落地）**：`e2e/app.spec.ts` 使用系统 Chrome + 独立数据库覆盖首屏、API 边界、凭据脱敏、单/多地址右键菜单、畸形请求拒绝、搜索与设置中心；CI 中自动执行。拖拽三场景、固定发现项、导入导出用例待补。
 
 ---
 

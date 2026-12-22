@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createDb } from './db/index.js';
-import { migrations } from './db/migrations.js';
+import { applyMigrations } from './db/apply-migrations.js';
 import { HlcGenerator } from './hlc.js';
 import { NodeService } from './services/node-service.js';
 import { ScanService } from './services/scan-service.js';
@@ -68,22 +68,15 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     void reply.code(statusCode).send({ error: message });
   });
 
-  // 迁移
+  // JSON Schema 校验失败统一为 { error } 中文响应
+  app.setSchemaErrorFormatter((errors, dataVar) => {
+    const field = errors[0]?.instancePath || dataVar;
+    return new HttpError(400, `请求参数不合法：${field} ${errors[0]?.message ?? ''}`.trim());
+  });
+
+  // 迁移（与 db:migrate CLI 共用同一入口）
   const { db, sqlite } = createDb(dbPath);
-  sqlite.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at INTEGER NOT NULL);`);
-  const applied = new Set(
-    (sqlite.prepare('SELECT version FROM schema_migrations').all() as Array<{ version: string }>).map(
-      (r) => r.version,
-    ),
-  );
-  for (const m of migrations) {
-    if (applied.has(m.version)) continue;
-    app.log.info(`applying migration ${m.version}`);
-    sqlite.transaction(() => {
-      sqlite.exec(m.sql);
-      sqlite.prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)').run(m.version, Date.now());
-    })();
-  }
+  applyMigrations(sqlite, { info: (message) => app.log.info(message) });
 
   const hlc = new HlcGenerator(sqlite);
   seedIfEmpty(sqlite, hlc);

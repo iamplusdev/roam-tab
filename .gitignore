@@ -10,3 +10,7 @@ apps/server/data/
 
 # 工作区本地数据（截图、调试脚本、日志）
 .workbuddy/
+
+# Playwright 测试产物
+playwright-report/
+test-results/

@@ -3,6 +3,9 @@ import { desc, eq, inArray } from 'drizzle-orm';
 import type { DB } from '../db/index.js';
 import { settings, conflictLog, backups } from '../db/schema.js';
 import type { SecretStore } from '../services/secret-store.js';
+import {
+  settingsBody, nodeCreateBody, nodePatchBody, reorderBody, groupBody, groupIdBody, importBody, pinBody,
+} from './schemas.js';
 import { NodeService } from '../services/node-service.js';
 import { ScanService } from '../services/scan-service.js';
 import { SyncService } from '../services/sync-service.js';
@@ -68,7 +71,7 @@ export async function registerApi(app: FastifyInstance, opts: ApiOptions) {
   // ---------- settings ----------
   app.get(`${prefix}/settings`, async () => publicSettings(readSettings()));
 
-  app.put(`${prefix}/settings`, async (request) => {
+  app.put(`${prefix}/settings`, { schema: { body: settingsBody } }, async (request) => {
     const raw = (request.body ?? {}) as Record<string, unknown>;
     const rawWebdav = raw.webdav as { password?: string } | undefined;
     const password = (raw.webdavPassword as string | undefined) ?? rawWebdav?.password;
@@ -93,14 +96,14 @@ export async function registerApi(app: FastifyInstance, opts: ApiOptions) {
     return node;
   });
 
-  app.post(`${prefix}/nodes`, async (request, reply) => {
+  app.post(`${prefix}/nodes`, { schema: { body: nodeCreateBody } }, async (request, reply) => {
     const body = (request.body ?? {}) as Partial<Node> & { name: string; type: Node['type'] };
     const node = nodeService.create(body);
     reply.code(201);
     return node;
   });
 
-  app.patch(`${prefix}/nodes/:id`, async (request, reply) => {
+  app.patch(`${prefix}/nodes/:id`, { schema: { body: nodePatchBody } }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const body = (request.body ?? {}) as Partial<Node> & Record<string, unknown>;
     const node = nodeService.update(id, body);
@@ -115,14 +118,14 @@ export async function registerApi(app: FastifyInstance, opts: ApiOptions) {
     return { ok: true };
   });
 
-  app.post(`${prefix}/nodes/reorder`, async (request) => {
+  app.post(`${prefix}/nodes/reorder`, { schema: { body: reorderBody } }, async (request) => {
     const body = (request.body ?? {}) as { items: Array<{ id: string; parentId: string | null; orderIndex: number }> };
     if (!Array.isArray(body.items)) throw new HttpError(400, 'items 必须为数组');
     return nodeService.reorder(body.items);
   });
 
   // 把根级图标拖拽到其他分组
-  app.post(`${prefix}/nodes/:id/group`, async (request, reply) => {
+  app.post(`${prefix}/nodes/:id/group`, { schema: { body: groupIdBody } }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const body = (request.body ?? {}) as { groupId?: unknown };
     if (typeof body.groupId !== 'string' || !body.groupId.trim()) {
@@ -140,7 +143,7 @@ export async function registerApi(app: FastifyInstance, opts: ApiOptions) {
   });
 
   // 两个根级链接合并为文件夹（拖拽成组）
-  app.post(`${prefix}/nodes/group`, async (request, reply) => {
+  app.post(`${prefix}/nodes/group`, { schema: { body: groupBody } }, async (request, reply) => {
     const body = (request.body ?? {}) as { sourceId?: string; targetId?: string; name?: string };
     if (!body.sourceId || !body.targetId) throw new HttpError(400, '缺少 sourceId 或 targetId');
     const result = nodeService.groupNodes(body.sourceId, body.targetId, body.name);
@@ -160,7 +163,7 @@ export async function registerApi(app: FastifyInstance, opts: ApiOptions) {
     return bundle;
   });
 
-  app.post(`${prefix}/import`, async (request, reply) => {
+  app.post(`${prefix}/import`, { schema: { body: importBody } }, async (request, reply) => {
     const body = (request.body ?? {}) as ExportBundle;
     if (!body || body.schemaVersion !== 1 || !Array.isArray(body.nodes)) {
       return reply.code(400).send({ error: '导入文件格式不正确' });
@@ -307,7 +310,7 @@ export async function registerApi(app: FastifyInstance, opts: ApiOptions) {
   });
 
   // 固定发现项为 Node：容器 ID 关联发现项，避免重复固定
-  app.post(`${prefix}/discoveries/:id/pin`, async (request, reply) => {
+  app.post(`${prefix}/discoveries/:id/pin`, { schema: { body: pinBody } }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const body = (request.body ?? {}) as {
       name?: string;

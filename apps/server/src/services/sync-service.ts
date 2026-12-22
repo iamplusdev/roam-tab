@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { desc, eq, inArray, lt } from 'drizzle-orm';
 import type {
   Node, Tombstone, FolderOrder, ConflictLog, SyncSnapshot, SyncMeta,
 } from '@roamtab/shared';
@@ -14,6 +14,11 @@ const CAPABILITIES_KEY = 'nodes.json:capabilities';
 const MAX_PUSH_RETRIES = 3;
 const MIN_INTERVAL_MS = 5_000;
 const MAX_BACKOFF_MS = 5 * 60_000;
+/** 冲突日志保留上限（保留最近 N 条） */
+const MAX_CONFLICT_LOGS = 200;
+/** 墓碑数量上限；仅在超限时清理 180 天前的最旧墓碑，避免破坏近期删除收敛 */
+const MAX_TOMBSTONES = 10_000;
+const TOMBSTONE_TTL_MS = 180 * 24 * 60 * 60 * 1000;
 
 export interface SyncStatus {
   enabled: boolean;
@@ -110,6 +115,14 @@ export class SyncService {
         }).run();
       }
     });
+    this.trimTombstones();
+  }
+
+  /** 墓碑常态永久保留；仅在数量异常增长时清理 TTL 之外的最旧项 */
+  private trimTombstones(): void {
+    const count = this.db.select({ nodeId: tombstones.nodeId }).from(tombstones).all().length;
+    if (count <= MAX_TOMBSTONES) return;
+    this.db.delete(tombstones).where(lt(tombstones.deletedAt, Date.now() - TOMBSTONE_TTL_MS)).run();
   }
 
   private appendConflicts(conflicts: ConflictLog[]): void {
@@ -121,6 +134,19 @@ export class SyncService {
         resolution: c.resolution, detectedAt: c.detectedAt,
       }).run();
     }
+    this.trimConflictLog();
+  }
+
+  /** 冲突日志按检测时间保留最近 MAX_CONFLICT_LOGS 条 */
+  private trimConflictLog(): void {
+    const stale = this.db
+      .select({ id: conflictLog.id })
+      .from(conflictLog)
+      .orderBy(desc(conflictLog.detectedAt), desc(conflictLog.id))
+      .all()
+      .slice(MAX_CONFLICT_LOGS);
+    if (stale.length === 0) return;
+    this.db.delete(conflictLog).where(inArray(conflictLog.id, stale.map((r) => r.id))).run();
   }
 
   // ---------- 合并落库 ----------

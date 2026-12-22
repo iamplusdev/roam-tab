@@ -2,12 +2,12 @@
 
 Docker 部署的自托管起始页：聚合搜索、图标管理、文件夹拖拽、Docker 容器扫描、WebDAV 多端同步。
 
-> 当前进度：**阶段 5 完成**（阶段 1–4 功能全部落地 + 图标降级/键盘可访问性/部署文档打磨，Docker 构建已用 WSL 实测）。
+> 当前进度：**阶段 1–5 功能完成**，并补齐网络策略统一、可选 API 令牌与凭据加密、CI / Playwright E2E 工程闭环。
 
 ## 键盘操作与可访问性
 
 - 图标网格：`Enter` 打开链接（文件夹则为展开/折叠），`Space` 启动键盘拖拽，方向键选位，`Esc` 取消
-- 右键菜单：打开后自动聚焦第一项，`↑/↓` 切换、`Home/End` 跳转、`Enter` 执行、`Esc` 关闭；「打开」「复制链接」子菜单支持 `→` 进入、`←`/`Esc` 返回
+- 右键菜单：打开后自动聚焦第一项，`↑/↓` 切换、`Home/End` 跳转、`Enter` 执行、`Esc` 关闭；多地址时「打开」「复制链接」子菜单支持 `→` 进入、`←`/`Esc` 返回，单地址时直接执行
 - 弹窗（添加/编辑、固定、设置）：`Esc` 关闭，`Tab` 在弹窗内循环，关闭后焦点回到触发元素
 - 搜索：`/` 聚焦搜索框，输入框内 `Tab` 切换搜索引擎，`Enter` 提交；可直接粘贴 URL 跳转
 - 图标降级：favicon / 上传图标加载失败自动回退为首字母或内置图标；favicon 留空时自动尝试站点 `/favicon.ico`
@@ -20,8 +20,9 @@ Docker 部署的自托管起始页：聚合搜索、图标管理、文件夹拖�
 - 同步协议：HEAD 探测 ETag → GET 拉取 → 合并 → PUT 带 If-Match；412 时重新拉取合并并重试（最多 3 次）
 - 降级：服务端无 ETag 时自动退化为"拉取比对 + 不带 If-Match 推送"，并在状态卡片提示保障较弱
 - 离线队列：节点变更写 `op_queue`（存操作），同步成功后清空；online 事件、定时轮询（30s，失败指数退避至 5min）自动触发
-- 凭据安全：密码仅后端保存于 `sync_state`，API 与导出快照均不含明文
-- 合并引擎为纯函数，17 个单测/属性测试覆盖收敛性、墓碑不复活、环修复
+- 凭据安全：WebDAV 密码以 AES-256-GCM 加密存于 `app_secrets`（密钥为 `<DB_PATH>.key` 或 `ROAMTAB_SECRET_KEY`），旧版 `sync_state.etag` 明文在启动时自动迁移并抹除；API、导出与同步快照均不含明文
+- 冲突日志保留最近 200 条；墓碑常态永久保留，仅数量超过 10000 时清理 180 天前的最旧项
+- 合并引擎与地址策略均为纯函数，30 个单测/属性测试覆盖收敛性、墓碑不复活、环修复、四范围优先级与可达性选择
 
 ## 已实现的容器扫描（阶段 3）
 
@@ -40,16 +41,18 @@ Docker 部署的自托管起始页：聚合搜索、图标管理、文件夹拖�
 - 文件夹展开/折叠（状态持久化）；删除文件夹时子节点自动移回根级
 - 键盘拖拽（dnd-kit KeyboardSensor）与拖拽激活阈值（6px，避免误触）
 
-## 地址范围：外网 / 局域网 / 组网
+## 地址范围：外网V4 / 外网V6 / 局域网 / 组网
 
-- `Node.network` 字段（`public | lan | mesh`，迁移 `0003_node_network`），引用于 shared 的 `NetworkScope`
-- 添加/编辑图标与固定容器时可选范围：**外网**（缺协议补 `https://`）、**局域网**（`10/192.168/172.16-31/169.254`、`.local/.lan/.home` 等，补 `http://`）、**组网**（Tailscale `100.64-127` / `*.ts.net` / `fd7a:115c:a1e0:`、ZeroTier 等，补 `http://`）
-- `detectNetworkScope(url)` 按主机名推断范围，与当前选择不一致时表单给出「识别为局域网 · 切换」快捷切换
+- `Node.network` 字段（`public4 | public6 | lan | mesh`，迁移 `0003_node_network`，旧 `public` 按地址归一化为 V4/V6），引用于 shared 的 `NetworkScope`
+- 添加/编辑图标与固定容器时可选四个范围：**外网V4**、**外网V6**（IPv6 字面量）、**局域网**（`10/192.168/172.16-31/169.254`、`.local/.lan/.home` 等）、**组网**（Tailscale `100.64-127` / `*.ts.net` / `fd7a:115c:a1e0:` 等）；外网补 `https://`，内网/组网补 `http://`
+- `detectNetworkScope(url)` 按主机名推断范围，与当前选择不一致时表单给出「识别为 xx · 切换」快捷切换
 - 搜索框直接粘贴地址时按推断范围补全协议并打开；`normalizeLinkUrl` 拒绝非 http(s) 地址
-- 多地址：同一图标可同时保存外网 / 局域网 / 组网三个地址（`Node.urls`，迁移 `0005_node_urls`，`url` 为主地址、`network` 为主地址所属范围）；编辑弹窗切换范围按钮分别编辑各自地址，已填写的范围带圆点标记
-- 右键菜单的「打开」「复制链接」为二级菜单：展开后列出公网 / 局域网 / 组网地址（未配置的范围禁用并标注），可分别打开（遵循新标签页设置）或复制（复制后显示勾选提示）
+- 多地址：同一图标可同时保存四个范围的地址（`Node.urls`，迁移 `0005_node_urls`，`url` 为主地址、`network` 为主地址所属范围）；编辑弹窗分别编辑各自地址，已填写的范围带圆点标记
+- **统一策略**：`ADDRESS_PRIORITY = ['lan','public4','public6','mesh']`（局域网 → 外网V4 → 外网V6 → 组网，最后组网），环境判定 `detectNetworkEnv`、探测顺序、地址选择、菜单展示共用这一份顺序；`pickNodeAddress` 只在可达范围内按此顺序挑选，仅用户手动指定的范围可以插队
+- **网络分析与延迟检测**：首屏按节点配置的地址分级并发探测（`no-cors` GET，1.5s 超时），记录各范围最快 RTT 与检测时间；左上角胶囊显示当前网络与延迟、信号色，可手动覆盖或「重测」。自动刷新 60s 有效期 + 失败指数退避至 5min，可见性/联网状态变化才触发重测，避免定时强制刷全部地址
+- 右键菜单：单地址时「打开」「复制链接」为普通项直接执行；多地址才展开二级菜单，列出四个范围地址并标注延迟与当前网络
 - 合并引擎的字段级冲突检测包含 `network` 与 `urls`；后端 create/update/restore 均校验枚举值并清洗地址表
-- 工具函数：`normalizeNodeUrls`（清洗并按范围补全协议）、`withPrimaryUrl`（主地址写入地址表）、`resolveNodeAddresses`（解析可用地址，按 公网→局域网→组网 排序）
+- 工具函数：`normalizeNodeUrls`（清洗并按范围补全协议）、`withPrimaryUrl`（主地址写入地址表）、`resolveNodeAddresses`（解析可用地址）、`publicScopeOfUrl`（旧 `public` 归类）
 
 ## 图标分组
 
@@ -87,15 +90,21 @@ corepack pnpm dev
 
 开发模式下 Vite 会把 `/api` 代理到后端，无需配置 CORS。
 
-## 类型检查与构建
+## 类型检查、测试与构建
 
 ```bash
-corepack pnpm -r typecheck
-corepack pnpm --filter @roamtab/shared test   # 合并引擎单测 + 属性测试（17 项）
-corepack pnpm -r build
+corepack pnpm typecheck        # 三端 tsc --noEmit
+corepack pnpm test             # shared 单测 + 属性测试（30 项）
+corepack pnpm build            # shared / server / web
+corepack pnpm test:e2e         # Playwright E2E（系统 Chrome，独立 DB 与 3100 端口）
+corepack pnpm verify           # 以上四步一次跑完
 ```
 
-合并引擎的属性测试（fast-check）会随机生成操作序列，验证任意顺序下多端收敛、墓碑不复活、修复后树无环——这是同步正确性的主要保障，改动合并逻辑后务必运行。
+合并引擎的属性测试（fast-check）会随机生成操作序列，验证任意顺序下多端收敛、墓碑不复活、修复后树无环——这是同步正确性的主要保障，改动合并逻辑后务必运行。GitHub Actions（`.github/workflows/ci.yml`）在 push / PR 时执行同样四步；E2E 覆盖首屏、API 边界、凭据脱敏、单/多地址右键菜单、畸形请求拒绝、搜索与设置中心，使用 `.workbuddy/tmp/e2e/` 下的独立数据库，不影响本地预览数据。
+
+## 数据库迁移
+
+迁移唯一真源是 `apps/server/src/db/migrations.ts`，由 `applyMigrations()` 在**服务启动**与 `corepack pnpm db:migrate` CLI 中共用；版本号记录在 `schema_migrations`。`drizzle.config.ts` 只用于开发者查看 schema 差异，不作为迁移入口。
 
 ## 生产运行（单容器）
 
