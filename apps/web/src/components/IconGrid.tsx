@@ -16,6 +16,7 @@ import {
   type DragEndEvent,
   type DragOverEvent,
   type DragStartEvent,
+  type DragMoveEvent,
 } from '@dnd-kit/core';
 import { SortableContext, rectSortingStrategy, arrayMove, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { Plus } from 'lucide-react';
@@ -29,7 +30,7 @@ import { NodeDialog } from './NodeDialog';
 import { AddIconDialog } from './AddIconDialog';
 import { GroupDialog } from './GroupDialog';
 import { GroupDropBar, GROUP_DROP_PREFIX } from './GroupDropBar';
-import { buildGridSlots, gridSlotAtPoint } from '../lib/grid-slots';
+import { buildGridSlots, gridSlotAtPoint, gridCellRect } from '../lib/grid-slots';
 import { useGridColumns } from '../lib/useGridColumns';
 import { BlankMenu } from './BlankMenu';
 import { getIconGridMetrics } from '../lib/icon-grid';
@@ -159,9 +160,11 @@ function RootGrid({
 }
 
 export function IconGrid() {
-  const { nodes, removeNode, reorderNodes, groupNodes, moveNodeToGroup, ungroupFolder } = useAppStore();
+  const { nodes, removeNode, reorderNodes, groupNodes, moveNodeToGroup, ungroupFolder, saveSettings } =
+    useAppStore();
   const networkEnv = useNetworkEnv();
   const layout = useAppStore((s) => s.settings.layout);
+  const freeLayout = useAppStore((s) => s.settings.freeLayout);
   const icons = useAppStore((s) => s.settings.icons);
   const openNewTab = useAppStore((s) => s.settings.open.iconNewTab);
   const showQuote = useAppStore((s) => s.settings.showQuote);
@@ -209,6 +212,50 @@ export function IconGrid() {
     setGroupTargetId(null);
     setHoverOverId(null);
   }, [clearGroupTimer]);
+
+  /**
+   * 拖拽落点占位（iTab 风格）：指针落在空白格子时，在该格画一块灰色磨砂圆角方块。
+   * 直接改 DOM 样式，避免每次 pointermove 触发整棵网格重渲染。
+   */
+  const dropHintRef = useRef<HTMLDivElement>(null);
+  const hideDropHint = useCallback(() => {
+    if (dropHintRef.current) dropHintRef.current.style.opacity = '0';
+  }, []);
+  const updateDropHint = useCallback((event: DragMoveEvent | DragOverEvent) => {
+    const hint = dropHintRef.current;
+    if (!hint) return;
+    const overId = event.over ? String(event.over.id) : null;
+    if (!overId || (overId !== ROOT_GRID_ID && !overId.startsWith(FOLDER_CONTAINER_PREFIX))) {
+      hint.style.opacity = '0';
+      return;
+    }
+    const gridKey = overId === ROOT_GRID_ID ? 'root' : overId;
+    const el = document.querySelector<HTMLElement>(`[data-grid="${gridKey}"]`);
+    if (!el) {
+      hint.style.opacity = '0';
+      return;
+    }
+    const ae = event.activatorEvent as Partial<PointerEvent> | null | undefined;
+    let p: { x: number; y: number } | null = null;
+    if (ae && typeof ae.clientX === 'number' && typeof ae.clientY === 'number') {
+      p = { x: ae.clientX + event.delta.x, y: ae.clientY + event.delta.y };
+    }
+    const rect = event.active.rect.current.translated;
+    if (!p && rect) p = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    if (!p) {
+      hint.style.opacity = '0';
+      return;
+    }
+    const slot = gridSlotAtPoint(el, p.x, p.y);
+    const cell = slot === null ? null : gridCellRect(el, slot);
+    if (!cell) {
+      hint.style.opacity = '0';
+      return;
+    }
+    hint.style.left = `${cell.left + cell.width / 2 - hint.offsetWidth / 2}px`;
+    hint.style.top = `${cell.top}px`;
+    hint.style.opacity = '1';
+  }, []);
 
   useEffect(() => () => clearGroupTimer(), [clearGroupTimer]);
 
@@ -349,15 +396,17 @@ export function IconGrid() {
 
   const handleDragStart = ({ active }: DragStartEvent) => {
     setActiveId(String(active.id));
+    hideDropHint();
     resetDropState();
   };
 
   // 拖到另一个根级链接图标上并停留片刻 → 标记为可合并成文件夹
   const handleDragOver = useCallback(
-    ({ active, over }: DragOverEvent) => {
+    (event: DragOverEvent) => {
+      const { active, over } = event;
+      updateDropHint(event);
       const overId = over ? String(over.id) : null;
       setHoverOverId(overId);
-
       const activeDrag = nodes.find((n) => n.id === active.id);
       const overNode =
         overId && !overId.startsWith(FOLDER_CONTAINER_PREFIX)
@@ -395,11 +444,12 @@ export function IconGrid() {
         setGroupTargetId(candidateId);
       }, GROUP_HOLD_MS);
     },
-    [nodes, clearGroupTimer],
+    [nodes, clearGroupTimer, updateDropHint],
   );
 
   const handleDragEnd = async ({ active, over, activatorEvent, delta }: DragEndEvent) => {
     setActiveId(null);
+    hideDropHint();
     const groupTarget = groupTargetRef.current;
     resetDropState();
     if (!over) return;
@@ -569,7 +619,34 @@ export function IconGrid() {
       }
     }
 
-    if (items.length > 0) void reorderNodes(items);
+    // 紧凑布局（关闭自由布局）时，按最终归属把相关容器重新紧凑编号，拖拽后不留空位
+    let finalItems = items;
+    if (!freeLayout) {
+      const movedParent = new Map<string, string | null>();
+      const finalOrder = new Map<string, number>();
+      for (const it of items) {
+        movedParent.set(it.id, it.parentId);
+        finalOrder.set(it.id, it.orderIndex);
+      }
+      const parents = Array.from(new Set<string | null>([oldParent, targetParent]));
+      const compacted = new Map<string, { id: string; parentId: string | null; orderIndex: number }>();
+      for (const p of parents) {
+        const list = nodes
+          .filter((n) => (movedParent.get(n.id) ?? n.parentId) === p)
+          .sort(
+            (a, b) =>
+              (finalOrder.get(a.id) ?? a.orderIndex) - (finalOrder.get(b.id) ?? b.orderIndex) ||
+              a.id.localeCompare(b.id),
+          );
+        list.forEach((n, i) => compacted.set(n.id, { id: n.id, parentId: p, orderIndex: i }));
+      }
+      finalItems = [...compacted.values()].filter((it) => {
+        const n = nodes.find((x) => x.id === it.id);
+        return !n || n.orderIndex !== it.orderIndex || n.parentId !== it.parentId;
+      });
+    }
+
+    if (finalItems.length > 0) void reorderNodes(finalItems);
   };
 
   const dropStateFor = (node: Node): TileDropState => {
@@ -586,6 +663,28 @@ export function IconGrid() {
     }
     return null;
   };
+
+  // 关闭自由布局时立即整理所有容器（当前分组根级与各文件夹内），消除已有空位
+  const prevFreeLayoutRef = useRef(freeLayout);
+  useEffect(() => {
+    if (prevFreeLayoutRef.current === freeLayout) return;
+    prevFreeLayoutRef.current = freeLayout;
+    if (freeLayout) return;
+    const state = useAppStore.getState();
+    const byParent = new Map<string | null, Node[]>();
+    for (const n of state.nodes) {
+      const key = n.parentId;
+      if (!byParent.has(key)) byParent.set(key, []);
+      byParent.get(key)!.push(n);
+    }
+    const items: Array<{ id: string; parentId: string | null; orderIndex: number }> = [];
+    for (const [parent, list] of byParent) {
+      list.sort(byOrder).forEach((n, i) => {
+        if (n.orderIndex !== i) items.push({ id: n.id, parentId: parent, orderIndex: i });
+      });
+    }
+    if (items.length > 0) void state.reorderNodes(items);
+  }, [freeLayout]);
 
   const closeMenu = useCallback(() => setMenu(null), []);
   const rootItems = roots.map((n) => n.id);
@@ -698,9 +797,11 @@ export function IconGrid() {
       sensors={sensors}
       collisionDetection={collisionDetection}
       onDragStart={handleDragStart}
+      onDragMove={updateDropHint}
       onDragOver={handleDragOver}
       onDragCancel={() => {
         setActiveId(null);
+        hideDropHint();
         resetDropState();
       }}
       onDragEnd={(event) => void handleDragEnd(event)}
@@ -860,13 +961,31 @@ export function IconGrid() {
           />
         ))}
 
+      {/* 拖拽落点占位：灰色磨砂圆角块，尺寸与图标一致（iTab 拖曳效果） */}
+      <div
+        ref={dropHintRef}
+        aria-hidden
+        data-drop-hint=""
+        className="pointer-events-none fixed z-[60] border border-white/30 bg-slate-500/40 shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] backdrop-blur-sm transition-opacity duration-150"
+        style={{
+          width: icons.size,
+          height: icons.size,
+          borderRadius: icons.shape === 'circle' ? icons.size / 2 : icons.radius,
+          left: -9999,
+          top: -9999,
+          opacity: 0,
+        }}
+      />
+
       <DragOverlay dropAnimation={null}>
         {activeNode && (
-          <div className="pointer-events-none rounded-2xl bg-white/10 p-2 shadow-2xl ring-1 ring-white/25 backdrop-blur-md">
+          // 只浮起图标本身：无玻璃背板、无名称，配合原位置与落点的灰色占位块
+          <div data-drag-ghost="" className="pointer-events-none flex h-full w-full scale-110 items-center justify-center drop-shadow-[0_18px_26px_rgba(4,18,38,0.45)]">
             <TileContent
               node={activeNode}
               childNodes={childrenOf.get(activeNode.id)}
               onToggleFolder={() => undefined}
+              iconOnly
               dragging
             />
           </div>
@@ -904,6 +1023,8 @@ export function IconGrid() {
         <BlankMenu
           x={blankMenu.x}
           y={blankMenu.y}
+          freeLayout={freeLayout}
+          onToggleFreeLayout={() => void saveSettings({ freeLayout: !freeLayout })}
           onClose={() => setBlankMenu(null)}
           onArrange={() => {
             if (blankMenu.scope === 'root') arrangeList(roots, null);

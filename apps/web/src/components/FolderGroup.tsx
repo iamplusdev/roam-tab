@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useDroppable } from '@dnd-kit/core';
 import { SortableContext, rectSortingStrategy } from '@dnd-kit/sortable';
 import { FolderOpen, X } from 'lucide-react';
@@ -18,12 +18,8 @@ interface Props {
   onBlankContextMenu?: (folder: Node, x: number, y: number) => void;
 }
 
-interface Anchor {
-  left: number;
-  top: number;
-  width: number;
-}
-
+/** 参考 iTab：整个页面模糊压暗，中间浮一块大圆角磨砂面板，标题居中浮在面板上方 */
+const MASK_Z_INDEX = 39;
 const PANEL_Z_INDEX = 40;
 
 export function FolderGroup({
@@ -41,156 +37,94 @@ export function FolderGroup({
     data: { type: 'folder-container', folderId: folder.id },
   });
 
-  const [viewportW, setViewportW] = useState(() =>
-    typeof window === 'undefined' ? 1024 : window.innerWidth,
-  );
+  const [viewport, setViewport] = useState(() => ({
+    w: typeof window === 'undefined' ? 1024 : window.innerWidth,
+    h: typeof window === 'undefined' ? 768 : window.innerHeight,
+  }));
   useEffect(() => {
-    const onResize = () => setViewportW(window.innerWidth);
+    const onResize = () => setViewport({ w: window.innerWidth, h: window.innerHeight });
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  // 与首页网格共用同一套紧凑度量（图标 + 两侧呼吸留白、紧贴的名称行）
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onToggleFolder(folder.id);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [folder.id, onToggleFolder]);
+
+  const compact = viewport.w < 640;
   const isList = layout === 'list';
-  const compact = viewportW < 640;
   // 网格占位：空位保留为空格子，不自动往前补位
   const slots = useMemo(() => buildGridSlots(children), [children]);
   const { cellMin, rowH, colGap, rowGap } = getIconGridMetrics(icons, layout);
-  // 面板不铺满视口，单元格取固定宽度（约为图标 1.5 倍，与 iTab 的图标/间距比例一致），保证名称不过度截断
+  // 面板内单元格取固定宽度（约为图标 1.5 倍），保证名称不过度截断
   const panelCellMin = Math.max(cellMin, Math.round(icons.size * 1.5));
-  // 面板内边距：移动端 px-3（12px），桌面 px-6（24px）
-  const panelPad = compact ? 12 : 24;
-  const maxPanelW = Math.max(200, viewportW - (compact ? 16 : 32));
-  // 浮层列数按内容数量与屏幕宽度自适应，最多 4 列（手机端自动降为 2~3 列）
-  const maxColsByWidth = Math.max(
-    1,
-    Math.floor((maxPanelW - panelPad * 2 - 2 + colGap) / (panelCellMin + colGap)),
-  );
-  const cols = isList ? 1 : Math.max(1, Math.min(slots.length || 2, 4, maxColsByWidth));
+  const panelPad = compact ? 18 : 28;
+  const panelW = Math.min(760, viewport.w - (compact ? 24 : 48));
+  const innerW = panelW - panelPad * 2;
+  // 固定列宽 + 左对齐（iTab 的文件夹是从左上角开始排布，剩余区域留白）
+  const maxCols = Math.max(1, Math.floor((innerW + colGap) / (panelCellMin + colGap)));
+  const cols = isList ? 1 : Math.min(Math.max(2, slots.length || 2), maxCols);
   const rows = isList ? Math.max(1, slots.length) : Math.max(1, Math.ceil(slots.length / cols));
-  // 面板理想宽度（含左右内边距与边框）
-  const idealWidth = isList
-    ? Math.min(420, maxPanelW)
-    : cols * panelCellMin + (cols - 1) * colGap + panelPad * 2 + 2;
-  // 估算浮层高度（标题行 + 面板上下 padding + 网格行），用于判断向上还是向下展开
-  const estimatedHeight = 30 + 12 + panelPad * 2 + rows * rowH + (rows - 1) * rowGap + 2;
-
-  const [anchor, setAnchor] = useState<Anchor | null>(null);
-
-  useLayoutEffect(() => {
-    if (!folder.isExpanded) return;
-    const measure = () => {
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
-      const width = Math.min(idealWidth, vw - (compact ? 16 : 32));
-      let left = vw / 2 - width / 2;
-      let top = 16;
-
-      const tile = document.querySelector<HTMLElement>(
-        `[data-folder-tile="${folder.id}"]`,
-      );
-      if (tile) {
-        const r = tile.getBoundingClientRect();
-        left = r.left + r.width / 2 - width / 2;
-        const gap = 14;
-        const belowTop = r.bottom + gap;
-        const aboveTop = r.top - gap - estimatedHeight;
-        if (belowTop + estimatedHeight <= vh - 16) {
-          top = belowTop;
-        } else if (aboveTop >= 16) {
-          top = aboveTop;
-        } else {
-          // 上下都放不下时尽量贴边并限制最大高度（内部滚动）
-          top = Math.max(16, Math.min(belowTop, vh - 16 - estimatedHeight));
-        }
-      }
-      left = Math.max(16, Math.min(left, vw - width - 16));
-      setAnchor((prev) => {
-        if (
-          prev &&
-          Math.abs(prev.left - left) < 0.5 &&
-          Math.abs(prev.top - top) < 0.5 &&
-          Math.abs(prev.width - width) < 0.5
-        ) {
-          return prev;
-        }
-        return { left, top, width };
-      });
-    };
-    // 首屏字体/布局稳定前图标位置会变化，打开期间逐帧校准锚点，变化时才更新
-    let raf = 0;
-    const tick = () => {
-      measure();
-      raf = requestAnimationFrame(tick);
-    };
-    measure();
-    raf = requestAnimationFrame(tick);
-    window.addEventListener('resize', measure);
-    return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener('resize', measure);
-    };
-  }, [folder.isExpanded, folder.id, idealWidth, estimatedHeight, compact]);
+  const contentH = rows * rowH + (rows - 1) * rowGap;
+  const panelH = Math.min(
+    Math.max(compact ? 200 : 240, contentH + panelPad * 2),
+    Math.round(viewport.h * 0.72),
+  );
 
   if (!folder.isExpanded) return null;
 
   return (
     <>
-      {/* 手机上展开文件夹时铺一层轻微遮罩，让悬浮面板从壁纸中剥离出来；点按任意空白处关闭 */}
-      {compact && (
-        <div
-          aria-hidden
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            // 阻止点击穿透：避免遮罩移除后同一手势点到下方的时钟/图标
-            e.stopPropagation();
-            onToggleFolder(folder.id);
-          }}
-          className="animate-fade-in fixed inset-0 z-[39] cursor-default bg-slate-950/30 backdrop-blur-[2px] sm:hidden"
-        />
-      )}
+      {/* 全屏模糊压暗，让文件夹面板从壁纸中剥离；点按空白处收起 */}
       <div
-        ref={setNodeRef}
-        data-folder-panel={folder.id}
-        style={{
-          position: 'fixed',
-          left: anchor?.left ?? -9999,
-          top: anchor?.top ?? -9999,
-          width: anchor?.width ?? Math.min(idealWidth, Math.max(200, window.innerWidth - (compact ? 16 : 32))),
-          zIndex: PANEL_Z_INDEX,
-          visibility: anchor ? 'visible' : 'hidden',
+        aria-hidden
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          // 阻止点击穿透：避免遮罩移除后同一手势点到下方的时钟/图标
+          e.stopPropagation();
+          onToggleFolder(folder.id);
         }}
-        className="animate-pop-in flex flex-col items-center"
+        className="animate-fade-in fixed inset-0 cursor-default bg-slate-950/30 backdrop-blur-[10px] sm:backdrop-blur-xl"
+        style={{ zIndex: MASK_Z_INDEX }}
+      />
+      <div
+        className="pointer-events-none fixed inset-0 flex flex-col items-center justify-center px-3"
+        style={{ zIndex: PANEL_Z_INDEX }}
       >
-        {/* 标题悬浮在面板上方：深色半透明胶囊 + 数量 + 收起按钮，保证在浅色壁纸和玻璃面板上都清晰可读 */}
-        <div className="mb-2 flex max-w-full justify-center px-3 sm:mb-3 sm:px-4">
-          <div className="flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-white/20 bg-slate-900/65 py-1 pl-3.5 pr-1.5 text-white shadow-[0_10px_26px_-12px_rgba(0,0,0,0.7),inset_0_1px_0_rgba(255,255,255,0.18)] backdrop-blur-xl sm:pl-4 sm:pr-2">
-            <span className="min-w-0 truncate text-xs font-semibold tracking-wide sm:text-sm">{folder.name}</span>
-            <span className="shrink-0 rounded-full bg-white/15 px-1.5 py-px text-[10px] font-medium leading-tight text-white/85">
-              {children.length}
-            </span>
-            <button
-              type="button"
-              aria-label="收起文件夹"
-              title="收起"
-              onClick={() => onToggleFolder(folder.id)}
-              className="ml-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/10 text-white/85 transition hover:bg-white/20 hover:text-white active:scale-90"
-            >
-              <X size={13} strokeWidth={2.5} />
-            </button>
-          </div>
+        {/* 标题：白色无底色，居中浮在面板上方 */}
+        <div className="mb-4 flex max-w-full items-center gap-2 px-4 text-white [text-shadow:0_2px_10px_rgba(8,30,55,0.55)] sm:mb-5">
+          <span className="truncate text-[16px] font-medium tracking-wide sm:text-[17px]">{folder.name}</span>
+          <span className="shrink-0 rounded-full bg-white/20 px-2 py-px text-[11px] font-medium leading-tight text-white/90">
+            {children.length}
+          </span>
         </div>
 
         <div
-          className={`relative w-full overflow-y-auto overscroll-contain rounded-[22px] border px-3 py-4 backdrop-blur-2xl transition-all duration-200 sm:rounded-[28px] sm:px-6 sm:py-6 ${
+          ref={setNodeRef}
+          data-folder-panel={folder.id}
+          style={{ width: panelW, minHeight: panelH, maxHeight: 'calc(100dvh - 96px)' }}
+          className={`animate-pop-in pointer-events-auto relative overflow-y-auto overscroll-contain rounded-[26px] border p-[18px] shadow-[0_30px_80px_-28px_rgba(4,18,38,0.55),inset_0_1px_0_rgba(255,255,255,0.6)] backdrop-blur-2xl transition-all duration-200 sm:rounded-[32px] sm:p-7 ${
             isOver
-              ? 'border-white/80 bg-white/80 shadow-[0_24px_60px_-22px_rgba(0,0,0,0.45)] ring-2 ring-white/50'
-              : 'border-white/70 bg-white/70 shadow-[0_24px_64px_-24px_rgba(6,24,48,0.55),inset_0_1px_0_rgba(255,255,255,0.7)]'
+              ? 'border-white/80 bg-white/60 ring-2 ring-white/60'
+              : 'border-white/50 bg-white/45'
           }`}
-          style={{ maxHeight: 'calc(100dvh - 24px)' }}
         >
+          <button
+            type="button"
+            aria-label="收起文件夹"
+            title="收起（Esc）"
+            onClick={() => onToggleFolder(folder.id)}
+            className="absolute right-3 top-3 flex h-7 w-7 items-center justify-center rounded-full bg-white/35 text-slate-600/80 transition hover:bg-white/70 hover:text-slate-900 active:scale-90 sm:right-4 sm:top-4"
+          >
+            <X size={14} strokeWidth={2.2} />
+          </button>
+
           {isOver && (
-            <span className="animate-pop-in pointer-events-none absolute right-5 top-4 z-10 rounded-full bg-white px-2.5 py-0.5 text-[10px] font-medium text-slate-800 shadow">
+            <span className="animate-pop-in pointer-events-none absolute right-16 top-4 z-10 rounded-full bg-white/85 px-2.5 py-0.5 text-[10px] font-medium text-slate-700 shadow">
               松开移入文件夹
             </span>
           )}
@@ -205,12 +139,14 @@ export function FolderGroup({
                 e.stopPropagation();
                 onBlankContextMenu?.(folder, e.clientX, e.clientY);
               }}
-              className="grid w-full"
+              className="nice-scroll grid w-full"
               style={{
-                gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+                gridTemplateColumns: `repeat(${cols}, ${panelCellMin}px)`,
+                justifyContent: 'start',
                 columnGap: colGap,
                 rowGap,
                 gridAutoRows: `${rowH}px`,
+                minHeight: Math.max(0, panelH - panelPad * 2),
               }}
             >
               {slots.map((node, slot) =>

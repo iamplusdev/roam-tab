@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { LayoutGrid } from 'lucide-react';
+import { Check, LayoutGrid, Move } from 'lucide-react';
 
 interface Props {
   x: number;
@@ -7,10 +7,13 @@ interface Props {
   onClose: () => void;
   /** 自动整理：消除空位，把图标按从左到右、从上到下紧凑排列 */
   onArrange: () => void;
+  /** 自由布局：开启后图标可放在任意网格位置并保留空位 */
+  freeLayout: boolean;
+  onToggleFreeLayout: () => void;
 }
 
 /** 空白区域右键菜单（窄屏为底部操作面板） */
-export function BlankMenu({ x, y, onClose, onArrange }: Props) {
+export function BlankMenu({ x, y, onClose, onArrange, freeLayout, onToggleFreeLayout }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -58,6 +61,10 @@ export function BlankMenu({ x, y, onClose, onArrange }: Props) {
     onArrange();
     onClose();
   };
+  const toggleFreeLayout = () => {
+    onToggleFreeLayout();
+    onClose();
+  };
 
   if (compact) {
     return (
@@ -74,6 +81,32 @@ export function BlankMenu({ x, y, onClose, onArrange }: Props) {
             空白区域
           </div>
           <div className="overflow-hidden rounded-2xl bg-slate-100/80">
+            <button
+              type="button"
+              role="menuitem"
+              aria-pressed={freeLayout}
+              onClick={toggleFreeLayout}
+              className="flex min-h-[52px] w-full items-center gap-3 px-4 py-3 text-left text-[15px] text-slate-700 outline-none transition-colors focus-visible:bg-slate-200/70 active:bg-slate-200/70"
+            >
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-white text-slate-600 shadow-[0_1px_2px_rgba(15,23,42,0.08)] ring-1 ring-slate-200/70">
+                <Move size={16} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block font-medium leading-tight">自由布局</span>
+                <span className="mt-0.5 block text-[11px] text-slate-400">
+                  {freeLayout ? '可把图标拖到任意位置并保留空位' : '图标始终从左到右紧凑排列'}
+                </span>
+              </span>
+              <span
+                aria-hidden
+                className={`flex h-[22px] w-[38px] shrink-0 items-center rounded-full p-0.5 transition-colors ${
+                  freeLayout ? 'justify-end bg-accent' : 'justify-start bg-slate-300'
+                }`}
+              >
+                <span className="h-[18px] w-[18px] rounded-full bg-white shadow-sm" />
+              </span>
+            </button>
+            <div className="mx-4 h-px bg-slate-200/80" />
             <button
               type="button"
               role="menuitem"
@@ -94,17 +127,31 @@ export function BlankMenu({ x, y, onClose, onArrange }: Props) {
     );
   }
 
-  const left = Math.max(8, Math.min(x, window.innerWidth - 184));
-  const top = Math.max(8, Math.min(y, window.innerHeight - 96));
+  const width = 208;
+  const left = Math.max(8, Math.min(x, window.innerWidth - width - 8));
+  const top = Math.max(8, Math.min(y, window.innerHeight - 112));
 
   return (
     <div
       ref={ref}
-      style={{ left, top }}
-      className="fixed z-50 w-44 rounded-xl border border-slate-200/80 bg-white/95 p-1.5 shadow-[0_18px_50px_-16px_rgba(15,23,42,0.4)] backdrop-blur-xl"
+      style={{ left, top, width }}
+      className="fixed z-50 rounded-xl border border-slate-200/80 bg-white/95 p-1.5 shadow-[0_18px_50px_-16px_rgba(15,23,42,0.4)] backdrop-blur-xl"
       role="menu"
       aria-label="空白区域操作菜单"
     >
+      <button
+        type="button"
+        role="menuitem"
+        aria-pressed={freeLayout}
+        title={freeLayout ? '当前：图标可拖到任意位置并保留空位' : '当前：图标自动紧凑排列'}
+        className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-slate-700 transition-colors hover:bg-slate-100 focus:bg-slate-100 focus:outline-none"
+        onClick={toggleFreeLayout}
+      >
+        <Move size={15} className="text-slate-400" />
+        <span className="flex-1">自由布局</span>
+        {freeLayout && <Check size={14} className="shrink-0 text-accent" />}
+      </button>
+      <div className="mx-2 my-1 h-px bg-slate-200/80" />
       <button
         type="button"
         role="menuitem"

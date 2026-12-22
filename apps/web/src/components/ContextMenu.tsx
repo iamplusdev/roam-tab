@@ -21,7 +21,7 @@ import {
   type NetworkScope,
 } from '@roamtab/shared';
 import { BuiltinIcon } from './BuiltinIcon';
-import { useNetworkEnv } from '../lib/network-env';
+import { useNetworkEnv, useNetworkEnvStore, formatLatency } from '../lib/network-env';
 
 interface Props {
   node: Node;
@@ -120,6 +120,7 @@ export function ContextMenu({ node, x, y, onClose, onEdit, onDelete, onUngroup, 
   const compact = useIsCompact();
   /** 当前网络环境：在地址列表里标出默认会使用的那个地址 */
   const networkEnv = useNetworkEnv();
+  const latencies = useNetworkEnvStore((s) => s.latencies);
   const [submenu, setSubmenu] = useState<SubmenuKind | null>(null);
   const submenuRef = useRef<SubmenuKind | null>(null);
   submenuRef.current = submenu;
@@ -292,8 +293,15 @@ export function ContextMenu({ node, x, y, onClose, onEdit, onDelete, onUngroup, 
               </span>
               {kind === 'copy' && copied === s && <Check size={14} className="shrink-0 text-emerald-600" />}
             </span>
-            <span className="mt-0.5 block truncate text-[11px] leading-tight text-slate-400">
-              {url ?? '未配置'}
+            <span className="mt-0.5 flex items-center justify-between gap-2">
+              <span className="min-w-0 truncate text-[11px] leading-tight text-slate-400">
+                {url ?? '未配置'}
+              </span>
+              {url && (
+                <span className="shrink-0 text-[10px] tabular-nums text-slate-400">
+                  {formatLatency(latencies[s])}
+                </span>
+              )}
             </span>
           </span>
         </button>
@@ -345,10 +353,14 @@ export function ContextMenu({ node, x, y, onClose, onEdit, onDelete, onUngroup, 
 
   // ---------------- 移动端：底部操作面板 ----------------
   if (compact) {
+    const picked = node.type === 'link' ? pickNodeAddress(node, networkEnv) : null;
+    const pickedLatency = picked ? latencies[picked.scope] ?? null : null;
     const subtitle =
       node.type === 'folder'
         ? '文件夹'
-        : hostOf(pickNodeAddress(node, networkEnv)?.url ?? node.url) || '快捷链接';
+        : `${hostOf(picked?.url ?? node.url) || '快捷链接'}${
+            pickedLatency !== null ? ` · ${formatLatency(pickedLatency)}` : ''
+          }`;
     const hasAddress = addresses.length > 0;
 
     const sheetRow = (
@@ -495,7 +507,14 @@ export function ContextMenu({ node, x, y, onClose, onEdit, onDelete, onUngroup, 
                         {url ?? '未配置'}
                       </span>
                     </span>
-                    {url ? <ChevronRight size={16} className="shrink-0 text-slate-300" /> : null}
+                    {url ? (
+                      <span className="flex shrink-0 items-center gap-1.5">
+                        <span className="text-[11px] tabular-nums text-slate-400">
+                          {formatLatency(latencies[s])}
+                        </span>
+                        <ChevronRight size={16} className="text-slate-300" />
+                      </span>
+                    ) : null}
                   </button>
                 ))}
               </div>

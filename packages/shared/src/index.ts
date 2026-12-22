@@ -131,6 +131,8 @@ export interface Settings {
   /** 主题色（十六进制），用于主要交互控件 */
   accentColor: string;
   layout: 'grid' | 'list';
+  /** 自由布局：允许把图标拖到任意空白格子并保留空位；关闭时图标始终紧凑排列 */
+  freeLayout: boolean;
   /** 极简模式：隐藏图标网格，仅保留时钟与搜索框 */
   minimal: boolean;
   /** 底部显示一言 */
@@ -271,6 +273,7 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'light',
   accentColor: '#2f7cf6',
   layout: 'grid',
+  freeLayout: true,
   minimal: false,
   showQuote: true,
   showGroupSwitcher: true,
@@ -422,6 +425,7 @@ export function sanitizeSettingsPatch(patch: SettingsPatch): SettingsPatch {
     delete out.accentColor;
   }
   if (out.minimal !== undefined && typeof out.minimal !== 'boolean') delete out.minimal;
+  if (out.freeLayout !== undefined && typeof out.freeLayout !== 'boolean') delete out.freeLayout;
   if (out.showQuote !== undefined && typeof out.showQuote !== 'boolean') delete out.showQuote;
   if (out.showGroupSwitcher !== undefined && typeof out.showGroupSwitcher !== 'boolean') {
     delete out.showGroupSwitcher;
@@ -487,6 +491,7 @@ export function mergeSettings(current: Settings, rawPatch: SettingsPatch): Setti
     accentColor: patch.accentColor ?? current.accentColor,
     layout: patch.layout ?? current.layout,
     minimal: patch.minimal ?? current.minimal,
+    freeLayout: patch.freeLayout ?? current.freeLayout ?? true,
     showQuote: patch.showQuote ?? current.showQuote,
     showGroupSwitcher: patch.showGroupSwitcher ?? current.showGroupSwitcher ?? true,
     groups:

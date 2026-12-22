@@ -1410,6 +1410,19 @@ export function SettingsDialog({ open, onClose, initialSection }: Props) {
                 </Row>
               </Card>
 
+              <Card title="自由布局">
+                <Row
+                  label="自由布局"
+                  desc="开启后可把图标拖到网格任意位置并保留空位；关闭后图标始终紧凑排列，右键空白处也可快速切换"
+                >
+                  <Toggle
+                    label="自由布局"
+                    checked={settings.freeLayout}
+                    onChange={(v) => update({ freeLayout: v })}
+                  />
+                </Row>
+              </Card>
+
               <Card title="图标排列方式">
                 <div className="flex flex-col gap-3 sm:flex-row">
                   <OptionCard

@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Globe, Globe2, Wifi, WifiOff, Network, RotateCw } from 'lucide-react';
+import { Check, Globe, Globe2, Wifi, WifiOff, Network, RotateCw, Activity } from 'lucide-react';
 import type { NetworkScope } from '@roamtab/shared';
-import { useNetworkEnvStore, type NetworkEnv } from '../lib/network-env';
+import {
+  formatLatency,
+  latencyTone,
+  useNetworkEnvStore,
+  type NetworkEnv,
+} from '../lib/network-env';
 import { useAppStore } from '../store/useAppStore';
 
 const ENV_META: Record<
@@ -28,6 +33,8 @@ export function NetworkBadge() {
   const detected = useNetworkEnvStore((s) => s.detected);
   const override = useNetworkEnvStore((s) => s.override);
   const probing = useNetworkEnvStore((s) => s.probing);
+  const latencies = useNetworkEnvStore((s) => s.latencies);
+  const checkedAt = useNetworkEnvStore((s) => s.checkedAt);
   const setOverride = useNetworkEnvStore((s) => s.setOverride);
   const sidebar = useAppStore((s) => s.settings.sidebar);
   // 侧边栏在左侧且可见时，左上角网络标识向右让出侧栏宽度，避免重叠
@@ -39,6 +46,10 @@ export function NetworkBadge() {
   const meta = env ? ENV_META[env] : null;
   const Icon = meta?.Icon ?? RotateCw;
   const label = meta?.label ?? '检测中';
+  const latency = env && env !== 'offline' ? latencies[env] ?? null : null;
+  const checkedText = checkedAt
+    ? new Date(checkedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+    : '';
 
   useEffect(() => {
     if (!open) return;
@@ -72,7 +83,8 @@ export function NetworkBadge() {
         type="button"
         data-network-env={env ?? 'detecting'}
         data-network-override={override ?? 'auto'}
-        aria-label={`当前网络：${label}`}
+        data-network-latency={latency ?? ''}
+        aria-label={`当前网络：${label}${latency !== null ? `，延迟 ${formatLatency(latency)}` : ''}`}
         aria-haspopup="listbox"
         aria-expanded={open}
         title={`${title}\n点击可切换或重新分析`}
@@ -85,10 +97,17 @@ export function NetworkBadge() {
           className={`shrink-0 drop-shadow-[0_1px_3px_rgba(8,30,55,0.45)] ${!meta ? 'animate-spin' : ''}`}
         />
         <span className="drop-shadow-[0_1px_3px_rgba(8,30,55,0.55)]">{label}</span>
+        {latency !== null && (
+          <span className="hidden text-[11px] font-normal tabular-nums text-white/85 sm:inline">
+            {formatLatency(latency)}
+          </span>
+        )}
         {meta && (
           <span
             aria-hidden
-            className={`h-1.5 w-1.5 shrink-0 rounded-full ${meta.dot} ${probing ? 'animate-pulse' : ''}`}
+            className={`h-1.5 w-1.5 shrink-0 rounded-full ${latency !== null ? latencyTone(latency) : meta.dot} ${
+              probing ? 'animate-pulse' : ''
+            }`}
           />
         )}
         {override && (
@@ -103,14 +122,30 @@ export function NetworkBadge() {
         <div
           role="listbox"
           aria-label="当前网络"
-          className="absolute left-0 top-[calc(100%+6px)] w-48 overflow-hidden rounded-2xl border border-white/60 bg-white/95 p-1.5 text-slate-700 shadow-[0_18px_50px_-16px_rgba(15,23,42,0.4)] backdrop-blur-xl"
+          className="absolute left-0 top-[calc(100%+6px)] w-56 overflow-hidden rounded-2xl border border-white/60 bg-white/95 p-1.5 text-slate-700 shadow-[0_18px_50px_-16px_rgba(15,23,42,0.4)] backdrop-blur-xl"
         >
-          <div className="flex items-center justify-between px-2.5 py-1 text-[11px] text-slate-400">
+          <div className="flex items-center justify-between gap-2 px-2.5 py-1 text-[11px] text-slate-400">
             <span>当前网络</span>
             <span>{detected ? `自动识别：${ENV_META[detected].label}` : '分析中…'}</span>
           </div>
+          <div className="mb-1 flex items-center justify-between gap-2 rounded-xl bg-slate-100/80 px-2.5 py-1.5 text-[11px] text-slate-500">
+            <span className="flex items-center gap-1.5">
+              <Activity size={12} className="text-slate-400" />
+              {probing ? '正在检测延迟…' : checkedText ? `${checkedText} 完成检测` : '尚未完成检测'}
+            </span>
+            <button
+              type="button"
+              aria-label="重新检测网络延迟"
+              onClick={() => window.dispatchEvent(new CustomEvent('roamtab:network-recheck'))}
+              className="flex shrink-0 items-center gap-1 rounded-lg px-1.5 py-1 font-medium text-accent transition hover:bg-white active:scale-95"
+            >
+              <RotateCw size={11} className={probing ? 'animate-spin' : ''} />
+              重测
+            </button>
+          </div>
           {OPTIONS.map((opt) => {
             const active = override === opt.value;
+            const ms = opt.value ? latencies[opt.value] ?? null : null;
             return (
               <button
                 key={opt.label}
@@ -140,12 +175,17 @@ export function NetworkBadge() {
                   )}
                   {opt.label}
                 </span>
+                {opt.value && (
+                  <span className="shrink-0 text-[11px] tabular-nums text-slate-400">
+                    {formatLatency(ms)}
+                  </span>
+                )}
                 {active && <Check size={14} className="shrink-0" />}
               </button>
             );
           })}
           <div className="mt-1 border-t border-slate-100 px-2.5 pb-1 pt-1.5 text-[11px] leading-relaxed text-slate-400">
-            打开图标时按当前网络选地址，优先级：局域网 → 外网V4 → 外网V6 → 组网
+            打开图标时按当前网络选地址，优先级：局域网 → 外网V4 → 外网V6 → 组网；延迟为各范围最快可达地址的往返时间
           </div>
         </div>
       )}

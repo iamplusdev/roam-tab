@@ -28,10 +28,13 @@ export function TileContent({
   onToggleFolder,
   dragging = false,
   fluid = false,
+  iconOnly = false,
 }: Omit<Props, 'onOpen' | 'onContextMenu' | 'dropState'> & {
   dragging?: boolean;
   /** 铺满网格单元格：宽度随单元格自适应，名称最多可借用两侧间距避免过早截断 */
   fluid?: boolean;
+  /** 只显示图标方块（拖拽浮层用，与 iTab 拖动时只浮起图标一致） */
+  iconOnly?: boolean;
 }) {
   const layout = useAppStore((s) => s.settings.layout);
   const { icons } = useAppStore((s) => s.settings);
@@ -125,7 +128,7 @@ export function TileContent({
     return (
       <div className="relative flex w-full flex-row items-center gap-3">
         {iconBox}
-        {icons.showLabel && (
+        {icons.showLabel && !iconOnly && (
           <span style={labelStyle} className="min-w-0 flex-1 truncate text-left font-medium">
             {node.name}
           </span>
@@ -139,7 +142,7 @@ export function TileContent({
     return (
       <div className="relative flex w-full min-w-0 flex-col items-center">
         {iconBox}
-        {icons.showLabel && (
+        {icons.showLabel && !iconOnly && (
           <span
             style={{ ...labelStyle, maxWidth: `calc(100% + ${icons.gapX + 2}px)` }}
             className="mt-1 truncate text-center font-medium leading-tight"
@@ -152,11 +155,11 @@ export function TileContent({
     );
   }
 
-  const tileWidth = Math.max(80, Math.min(120, size + 16 + icons.gapX));
+  const tileWidth = iconOnly ? size : Math.max(80, Math.min(120, size + 16 + icons.gapX));
   return (
     <div className="relative flex flex-col items-center" style={{ width: tileWidth }}>
       {iconBox}
-      {icons.showLabel && (
+      {icons.showLabel && !iconOnly && (
         <span
           style={{ ...labelStyle, maxWidth: 'calc(100% + 12px)' }}
           className="mt-1 truncate text-center font-medium leading-tight"
@@ -180,7 +183,8 @@ export function SortableTile({
   fill = false,
 }: Props) {
   const layout = useAppStore((s) => s.settings.layout);
-  const iconSize = useAppStore((s) => s.settings.icons.size);
+  const { icons } = useAppStore((s) => s.settings);
+  const iconSize = icons.size;
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: node.id,
     data: { type: 'node', node },
@@ -189,7 +193,8 @@ export function SortableTile({
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,
-    opacity: isDragging ? 0.3 : 1,
+    // 拖动中的图标本体由 DragOverlay 浮起，原位只留一块灰色磨砂占位（iTab 风格）
+    opacity: 1,
     // 触摸端交给 TouchSensor（长按约 0.2s 才进入拖拽），平时保持页面可滚动
     touchAction: 'manipulation' as const,
   };
@@ -247,13 +252,28 @@ export function SortableTile({
             <Folder size={11} /> 松开移入文件夹
           </span>
         )}
-        <TileContent
-          node={node}
-          childNodes={childNodes}
-          onGlass={onGlass}
-          onToggleFolder={onToggleFolder}
-          fluid={fill}
-        />
+        {isDragging ? (
+          <span
+            aria-hidden
+            data-drag-source=""
+            className={`pointer-events-none block shrink-0 border border-white/25 bg-slate-500/40 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)] backdrop-blur-sm ${
+              layout === 'list' ? '' : 'mx-auto'
+            }`}
+            style={{
+              width: iconSize,
+              height: iconSize,
+              borderRadius: icons.shape === 'circle' ? iconSize / 2 : icons.radius,
+            }}
+          />
+        ) : (
+          <TileContent
+            node={node}
+            childNodes={childNodes}
+            onGlass={onGlass}
+            onToggleFolder={onToggleFolder}
+            fluid={fill}
+          />
+        )}
       </button>
 
       {/* 触摸设备上无法右键：在图标右上角叠一枚低调的更多操作按钮，点按打开同一份菜单（窄屏为底部操作面板） */}
