@@ -241,6 +241,9 @@ export function ContextMenu({ node, x, y, onClose, onEdit, onDelete, onUngroup, 
     return { s, url, Icon };
   });
 
+  /** 仅配置了一个网络地址时不需要多级菜单，直接打开/复制该地址 */
+  const singleAddress = addresses.length === 1 ? addresses[0] : null;
+
   // ---------------- 桌面端：悬浮右键菜单 ----------------
   const renderDesktopSubmenu = (kind: SubmenuKind) => (
     <div
@@ -399,9 +402,26 @@ export function ContextMenu({ node, x, y, onClose, onEdit, onDelete, onUngroup, 
 
                 {hasAddress && (
                   <div className="overflow-hidden rounded-2xl bg-slate-100/80">
-                    {sheetRow(<ExternalLink size={16} />, '打开', () => setPage('open'), { chevron: true })}
-                    <div className="mx-4 h-px bg-slate-200/80" />
-                    {sheetRow(<Copy size={16} />, '复制链接', () => setPage('copy'), { chevron: true })}
+                    {singleAddress ? (
+                      <>
+                        {sheetRow(<ExternalLink size={16} />, '打开', () =>
+                          chooseAddress('open', singleAddress.scope),
+                        )}
+                        <div className="mx-4 h-px bg-slate-200/80" />
+                        {sheetRow(
+                          <Copy size={16} />,
+                          copied === singleAddress.scope ? '已复制' : '复制链接',
+                          () => chooseAddress('copy', singleAddress.scope),
+                          { key: 'copy' },
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        {sheetRow(<ExternalLink size={16} />, '打开', () => setPage('open'), { chevron: true })}
+                        <div className="mx-4 h-px bg-slate-200/80" />
+                        {sheetRow(<Copy size={16} />, '复制链接', () => setPage('copy'), { chevron: true })}
+                      </>
+                    )}
                   </div>
                 )}
 
@@ -500,8 +520,40 @@ export function ContextMenu({ node, x, y, onClose, onEdit, onDelete, onUngroup, 
       {addresses.length > 0 && (
         <>
           <div className="my-1 h-px bg-slate-200/70" />
-          {renderDesktopParent('open', <ExternalLink size={15} className="text-slate-400" />, '打开')}
-          {renderDesktopParent('copy', <Copy size={15} className="text-slate-400" />, '复制链接')}
+          {singleAddress ? (
+            <>
+              <button
+                type="button"
+                className={ITEM}
+                onMouseEnter={() => setSubmenu(null)}
+                onFocus={() => setSubmenu(null)}
+                onClick={() => chooseAddress('open', singleAddress.scope)}
+                role="menuitem"
+                title={singleAddress.url}
+              >
+                <ExternalLink size={15} className="text-slate-400" /> 打开
+              </button>
+              <button
+                type="button"
+                className={`${ITEM} justify-between`}
+                onMouseEnter={() => setSubmenu(null)}
+                onFocus={() => setSubmenu(null)}
+                onClick={() => chooseAddress('copy', singleAddress.scope)}
+                role="menuitem"
+                title={singleAddress.url}
+              >
+                <span className="flex items-center gap-2.5">
+                  <Copy size={15} className="text-slate-400" /> {copied === singleAddress.scope ? '已复制' : '复制链接'}
+                </span>
+                {copied === singleAddress.scope && <Check size={14} className="shrink-0 text-emerald-600" />}
+              </button>
+            </>
+          ) : (
+            <>
+              {renderDesktopParent('open', <ExternalLink size={15} className="text-slate-400" />, '打开')}
+              {renderDesktopParent('copy', <Copy size={15} className="text-slate-400" />, '复制链接')}
+            </>
+          )}
         </>
       )}
       <div className="my-1 h-px bg-slate-200/70" />
