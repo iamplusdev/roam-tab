@@ -1,15 +1,17 @@
 import { useEffect, useState } from 'react';
 import {
   Briefcase,
+  Bookmark,
+  Box,
   ChartLine,
   Clapperboard,
   Cloud,
   Code2,
   Compass,
-  Container,
   Dumbbell,
   Gamepad2,
   GraduationCap,
+  Grid2X2,
   Home,
   Image as ImageIcon,
   Layers,
@@ -22,8 +24,10 @@ import {
   Plane,
   Plus,
   Settings,
+  Shapes,
   ShoppingBag,
   Sparkles,
+  Star,
   Sun,
   Terminal,
   UtensilsCrossed,
@@ -61,8 +65,11 @@ const GROUP_ICON_RULES: Array<[RegExp, LucideIcon]> = [
   [/运动|健身|体育|sport|健康/i, Dumbbell],
   [/金融|理财|股票|投资|finance/i, ChartLine],
   [/终端|服务器|运维|server|infra/i, Terminal],
-  [/其他|杂项|misc|分组/i, Layers],
+  [/其他|杂项|misc/i, Layers],
 ];
+
+/** 名称无语义命中时按次序分配不同图标，避免多个默认分组长得一样 */
+const FALLBACK_ICONS: LucideIcon[] = [Layers, Bookmark, Grid2X2, Box, Star, Shapes];
 
 function pickGroupIcon(name: string): LucideIcon | null {
   const text = name.trim();
@@ -73,21 +80,15 @@ function pickGroupIcon(name: string): LucideIcon | null {
   return null;
 }
 
-/** 分组展示图标：命中语义规则用线性图标，否则用名称首字符 */
-function GroupGlyph({ name }: { name: string }) {
-  const Icon = pickGroupIcon(name);
-  if (Icon) return <Icon size={19} strokeWidth={1.75} />;
-  const first = Array.from(name.trim())[0];
-  return (
-    <span className="flex h-[19px] items-center justify-center text-[15px] font-semibold leading-none">
-      {first ? first.toUpperCase() : '#'}
-    </span>
-  );
+/** 分组展示图标：首个分组用「主页」，其余按语义规则匹配，未命中按次序分配备用图标 */
+function GroupGlyph({ name, index }: { name: string; index: number }) {
+  const Icon = index === 0 ? Home : (pickGroupIcon(name) ?? FALLBACK_ICONS[index % FALLBACK_ICONS.length]);
+  return <Icon size={20} strokeWidth={1.75} />;
 }
 
 /**
- * iTab 风格贴边侧栏：整条纵向毛玻璃面板，
- * 顶部品牌圆标 → 分组图标列表（当前分组底板高亮）→ 添加分组 → 底部快捷按钮。
+ * iTab 风格贴边侧栏：整条清透磨砂面板（壁纸透出、无描边与投影），
+ * 顶部小圆标 → 线性图标分组列表（当前分组整块浅色高亮）→ 添加分组 → 底部两个快捷图标。
  */
 export function SideRail() {
   const sidebar = useAppStore((s) => s.settings.sidebar);
@@ -113,9 +114,9 @@ export function SideRail() {
   const left = sidebar.position === 'left';
   const hidden = sidebar.autoHide && !revealed && !coarsePointer;
   const opacity = Math.min(1, Math.max(0, sidebar.opacity));
-  // 透明度设置映射到毛玻璃底色的不透明度：0.15 接近清透，1 接近实心磨砂
-  const lightBg = Math.min(0.78, 0.3 + opacity * 0.45);
-  const darkBg = Math.min(0.82, 0.22 + opacity * 0.55);
+  // 与 iTab 一致：约 35% 白色磨砂叠加在模糊壁纸上，壁纸仍能透出来；透明度设置在此区间映射
+  const lightBg = 0.1 + opacity * 0.26;
+  const darkBg = 0.2 + opacity * 0.34;
 
   const handleAddGroup = () => {
     window.dispatchEvent(new CustomEvent('roamtab:add-group'));
@@ -127,24 +128,18 @@ export function SideRail() {
     void saveSettings({ theme: dark ? 'light' : 'dark' });
   };
 
-  const edgeRounding = left ? 'rounded-r-[22px]' : 'rounded-l-[22px]';
-  const edgeBorder = left ? 'border-r' : 'border-l';
-  const panelTone = dark
-    ? 'border-white/15 text-white shadow-[0_18px_48px_-22px_rgba(0,0,0,0.7),inset_0_1px_0_rgba(255,255,255,0.12)]'
-    : 'border-white/60 text-slate-700 shadow-[0_18px_48px_-22px_rgba(15,40,70,0.45),inset_0_1px_0_rgba(255,255,255,0.65)]';
+  // 与 iTab 一致：只在贴屏的外侧留小圆角，靠页面的一侧为干净直边，不加描边和投影
+  const edgeRounding = left ? 'rounded-l-[10px]' : 'rounded-r-[10px]';
+  const tone = dark ? 'text-white/85' : 'text-slate-700';
 
   const itemBase =
-    'relative flex w-full flex-col items-center gap-1 rounded-[15px] px-0.5 py-2 transition-[background-color,color,transform,box-shadow] duration-200 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent';
-  const itemIdle = dark
-    ? 'text-white/75 hover:bg-white/10 hover:text-white'
-    : 'text-slate-600 hover:bg-white/40 hover:text-slate-900';
-  const itemActive = dark
-    ? 'bg-white/20 text-white ring-1 ring-white/25 shadow-[0_10px_22px_-12px_rgba(0,0,0,0.65)]'
-    : 'bg-white/75 text-slate-900 ring-1 ring-white/80 shadow-[0_10px_22px_-12px_rgba(15,40,70,0.4)]';
+    'relative flex h-[58px] w-full shrink-0 flex-col items-center justify-center gap-1.5 transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent';
+  const itemIdle = dark ? 'hover:bg-white/12' : 'hover:bg-white/25';
+  const itemActive = dark ? 'bg-white/14' : 'bg-white/30';
 
-  const bottomBtn =
-    'flex h-9 w-9 items-center justify-center rounded-full transition active:scale-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent ' +
-    (dark ? 'text-white/75 hover:bg-white/12 hover:text-white' : 'text-slate-600 hover:bg-white/45 hover:text-slate-900');
+  const iconBtn =
+    'flex h-8 w-8 items-center justify-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent ' +
+    (dark ? 'hover:bg-white/12' : 'hover:bg-white/30');
 
   const activeKey = groups.some((g) => g.id === activeGroupId) ? activeGroupId : groups[0]?.id;
 
@@ -165,31 +160,33 @@ export function SideRail() {
         onFocusCapture={() => setRevealed(true)}
         style={{
           width: sidebar.width,
-          backgroundColor: dark ? `rgba(15,23,42,${darkBg})` : `rgba(244,249,255,${lightBg})`,
+          backgroundColor: dark ? `rgba(15,23,42,${darkBg})` : `rgba(255,255,255,${lightBg})`,
         }}
-        className={`fixed bottom-[max(0.5rem,env(safe-area-inset-bottom))] top-[max(0.5rem,env(safe-area-inset-top))] z-30 hidden flex-col backdrop-blur-2xl backdrop-saturate-150 transition-transform duration-300 md:flex ${edgeRounding} ${edgeBorder} ${panelTone} ${
+        className={`fixed bottom-0 top-0 z-30 hidden flex-col backdrop-blur-[28px] backdrop-saturate-150 transition-transform duration-300 md:flex ${edgeRounding} ${tone} ${
           left ? 'left-0' : 'right-0'
         } ${hidden ? (left ? '-translate-x-[130%]' : 'translate-x-[130%]') : 'translate-x-0'}`}
       >
-        {/* 顶部品牌圆标（对应 iTab 头像位置） */}
-        <div className="flex shrink-0 justify-center px-1.5 pb-1 pt-2.5">
+        {/* 顶部小圆标（对应 iTab 头像位），保持低对比度不抢眼 */}
+        <div className="flex shrink-0 justify-center pb-10 pt-[max(1.25rem,env(safe-area-inset-top))]">
           <button
             type="button"
             title="关于 RoamTab"
             aria-label="关于 RoamTab"
             onClick={() => openSettings('about')}
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-accent text-white shadow-[0_8px_18px_-8px_var(--accent-ring,rgba(47,124,246,0.6)),inset_0_1px_0_rgba(255,255,255,0.45)] ring-2 ring-white/50 transition hover:brightness-110 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            className={`flex h-7 w-7 items-center justify-center rounded-full ring-1 transition ${iconBtn} ${
+              dark ? 'bg-white/12 ring-white/20' : 'bg-white/45 ring-white/60'
+            }`}
           >
-            <Compass size={17} strokeWidth={2} />
+            <Compass size={15} strokeWidth={1.9} />
           </button>
         </div>
 
         {/* 分组列表（可滚动，隐藏滚动条） */}
         <nav
           aria-label="图标分组"
-          className="hide-scrollbar flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-1.5 py-1"
+          className="hide-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto"
         >
-          {groups.map((g) => {
+          {groups.map((g, index) => {
             const active = g.id === activeKey;
             return (
               <button
@@ -203,18 +200,10 @@ export function SideRail() {
                 onDoubleClick={() => handleRenameGroup(g)}
                 className={`${itemBase} ${active ? itemActive : itemIdle}`}
               >
-                <GroupGlyph name={g.name} />
-                <span className="line-clamp-2 max-w-full break-all text-center text-[10px] font-medium leading-[1.2] tracking-tight">
+                <GroupGlyph name={g.name} index={index} />
+                <span className="line-clamp-2 max-w-full break-all px-1 text-center text-[11px] font-medium leading-[1.2]">
                   {g.name}
                 </span>
-                {active && (
-                  <span
-                    aria-hidden="true"
-                    className={`absolute top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-full bg-accent ${
-                      left ? 'right-1' : 'left-1'
-                    }`}
-                  />
-                )}
               </button>
             );
           })}
@@ -223,46 +212,31 @@ export function SideRail() {
             title="添加分组"
             aria-label="添加分组"
             onClick={handleAddGroup}
-            className={`mt-0.5 flex w-full items-center justify-center rounded-[15px] py-2.5 transition active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-              dark ? 'text-white/65 hover:bg-white/10 hover:text-white' : 'text-slate-500 hover:bg-white/40 hover:text-slate-900'
-            }`}
+            className={`flex h-11 w-full shrink-0 items-center justify-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent ${itemIdle}`}
           >
-            <Plus size={18} strokeWidth={1.9} />
+            <Plus size={18} strokeWidth={1.7} />
           </button>
         </nav>
 
-        {/* 底部快捷操作 */}
-        <div
-          className={`flex shrink-0 flex-col items-center gap-1.5 px-1.5 pb-2.5 pt-2 ${
-            dark ? 'border-t border-white/12' : 'border-t border-slate-900/8'
-          }`}
-        >
+        {/* 底部两个快捷图标，不加分隔线 */}
+        <div className="flex shrink-0 flex-col items-center gap-2 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2">
           <button
             type="button"
             title={dark ? '切换到浅色' : '切换到深色'}
             aria-label={dark ? '切换到浅色主题' : '切换到深色主题'}
             onClick={toggleTheme}
-            className={bottomBtn}
+            className={iconBtn}
           >
-            {dark ? <Sun size={18} strokeWidth={1.75} /> : <Moon size={18} strokeWidth={1.75} />}
-          </button>
-          <button
-            type="button"
-            title="容器发现"
-            aria-label="容器发现"
-            onClick={() => openSettings('docker')}
-            className={bottomBtn}
-          >
-            <Container size={18} strokeWidth={1.75} />
+            {dark ? <Sun size={18} strokeWidth={1.7} /> : <Moon size={18} strokeWidth={1.7} />}
           </button>
           <button
             type="button"
             title="设置"
             aria-label="设置"
             onClick={() => openSettings('open')}
-            className={bottomBtn}
+            className={iconBtn}
           >
-            <Settings size={18} strokeWidth={1.75} />
+            <Settings size={18} strokeWidth={1.7} />
           </button>
         </div>
       </aside>
