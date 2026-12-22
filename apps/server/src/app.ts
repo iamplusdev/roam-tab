@@ -95,9 +95,14 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     sqlite.close();
   });
 
-  if (dev) {
-    await app.register(cors, { origin: true });
-  }
+  // 放行所有跨域请求：无账号体系的自托管服务，允许任意来源（含外部设备 / 第三方前端）调用 API
+  await app.register(cors, {
+    origin: true,
+    methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+    credentials: false,
+    maxAge: 86400,
+  });
 
   await registerApi(app, { db, nodeService, scanService, syncService, basePath });
 
