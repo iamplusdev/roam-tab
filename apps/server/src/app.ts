@@ -16,6 +16,7 @@ import { HttpError } from './http-error.js';
 import { createAccessGuard } from './auth.js';
 import { SecretStore, migrateLegacyWebDavPassword } from './services/secret-store.js';
 import { IconService } from './services/icon-service.js';
+import { IconFetchService } from './services/icon-fetch-service.js';
 import { RealtimeBus, type ChangeKind } from './realtime.js';
 
 export interface BuildAppOptions {
@@ -91,6 +92,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   const events = new RealtimeBus();
   const syncService = new SyncService(db, hlc, secrets, () => events.publish('sync'));
   const iconService = new IconService(db, resolve(dirname(resolve(dbPath)), 'icons'));
+  const iconFetchService = new IconFetchService(iconService);
 
   app.addHook('onClose', async () => {
     syncService.stopAutoSync();
@@ -128,7 +130,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     done();
   });
 
-  await registerApi(app, { db, nodeService, scanService, syncService, secrets, iconService, events, basePath });
+  await registerApi(app, { db, nodeService, scanService, syncService, secrets, iconService, iconFetchService, events, basePath });
 
   // 启动自动同步轮询（WebDAV 未启用时自动跳过）
   syncService.startAutoSync();

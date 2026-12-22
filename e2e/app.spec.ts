@@ -1,9 +1,67 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 
 const ORIGIN = 'http://127.0.0.1:3100';
 
+/** 1×1 透明 PNG，用于验证抓取结果的魔数校验与静态资源回读 */
+const TINY_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==',
+  'base64',
+);
+
 test.describe('RoamTab 核心链路', () => {
+  test('初始图标：空库 seed 为热门分类前 20 项', async ({ request }) => {
+    const res = await request.get('/api/nodes');
+    expect(res.ok()).toBeTruthy();
+    const nodes = (await res.json()) as Array<{ id: string; name: string; icon_name?: string }>;
+    const seeds = nodes.filter((n) => n.id.startsWith('seed-'));
+    expect(seeds).toHaveLength(20);
+    const names = seeds.map((n) => n.name);
+    expect(names).toContain('ChatGPT');
+    expect(names).toContain('GitHub');
+    expect(names).toContain('YouTube');
+    // 旧的 14 项 seed 不再出现
+    expect(names).not.toContain('Figma');
+    expect(names).not.toContain('Vercel');
+  });
+
+  test('按网址抓取图标：解析页面 favicon、校验魔数并落本地', async ({ request }) => {
+    const server = createServer((req, res) => {
+      if (req.url === '/icon.png') {
+        res.writeHead(200, { 'Content-Type': 'image/png' });
+        res.end(TINY_PNG);
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      res.end('<html><head><link rel="icon" href="/icon.png"></head><body>test</body></html>');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+    try {
+      const res = await request.post('/api/icons/fetch', { data: { url: `http://127.0.0.1:${port}/` } });
+      expect(res.ok()).toBeTruthy();
+      const body = (await res.json()) as { ref: string; mime: string; sourceUrl: string };
+      expect(body.mime).toBe('image/png');
+      expect(body.sourceUrl).toBe(`http://127.0.0.1:${port}/icon.png`);
+      const icon = await request.get(`/api-icons/${body.ref}`);
+      expect(icon.ok()).toBeTruthy();
+      expect(await icon.body()).toEqual(TINY_PNG);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  test('按网址抓取图标：拒绝危险协议与云元数据地址', async ({ request }) => {
+    const file = await request.post('/api/icons/fetch', { data: { url: 'file:///etc/passwd' } });
+    expect(file.status()).toBe(400);
+    const meta = await request.post('/api/icons/fetch', { data: { url: 'http://169.254.169.254/latest/meta-data' } });
+    expect(meta.status()).toBe(400);
+    const junk = await request.post('/api/icons/fetch', { data: { url: 'not-a-url' } });
+    expect(junk.status()).toBe(400);
+  });
+
   test('首屏渲染：侧栏、网格、时钟、网络标识、favicon', async ({ page }) => {
     await page.goto('/');
     await expect(page).toHaveTitle(/RoamTab/);
@@ -93,7 +151,8 @@ test.describe('RoamTab 核心链路', () => {
     await expect(page.locator('[data-tile]').first()).toBeVisible();
     expect(chunks.some((c) => c.includes('SettingsDialog'))).toBe(false);
     expect(chunks.some((c) => c.includes('AddIconDialog'))).toBe(false);
-    expect(chunks.some((c) => c.includes('brand-icons'))).toBe(false);
+    // 初始 20 个图标即热门站点品牌，品牌 chunk 属首屏必需；这里只断言弹窗未加载
+    await expect.poll(() => chunks.some((c) => c.includes('brand-icons'))).toBe(true);
 
     await page.locator('[data-side-rail] button[aria-label="关于 RoamTab"]').click();
     await expect(page.getByRole('dialog')).toBeVisible();
@@ -104,8 +163,6 @@ test.describe('RoamTab 核心链路', () => {
     await expect(page.getByRole('dialog')).toBeVisible();
     await expect(page.getByText(/内置 \d+ 个站点/)).toBeVisible();
     expect(chunks.some((c) => c.includes('AddIconDialog'))).toBe(true);
-    // 网址导航卡片使用站点品牌图标，此时才加载品牌 chunk
-    await expect.poll(() => chunks.some((c) => c.includes('brand-icons'))).toBe(true);
   });
 
   test('上传图标：哈希去重、节点引用与静态资源读取', async ({ page, request }) => {

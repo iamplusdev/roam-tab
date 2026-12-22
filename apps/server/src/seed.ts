@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3';
+import { HOT_SITE_SEEDS } from '@roamtab/shared';
 import { HlcGenerator } from './hlc.js';
 
 /**
@@ -11,22 +12,8 @@ export function seedIfEmpty(sqlite: Database.Database, hlc: HlcGenerator): void 
 
   const now = Date.now();
 
-  const icons: Array<[string, string, string]> = [
-    ['GitHub', 'https://github.com', 'github'],
-    ['Figma', 'https://www.figma.com', 'figma'],
-    ['Vercel', 'https://vercel.com', 'vercel'],
-    ['React', 'https://react.dev', 'react'],
-    ['Java 学习', 'https://www.oracle.com/java', 'java'],
-    ['Gmail', 'https://mail.google.com', 'gmail'],
-    ['CSDN', 'https://www.csdn.net', 'csdn'],
-    ['Idea 项目', 'https://www.jetbrains.com/idea', 'idea'],
-    ['ShieldsIO', 'https://shields.io', 'shields'],
-    ['飞书', 'https://www.feishu.cn', 'feishu'],
-    ['力扣', 'https://leetcode.cn', 'leetcode'],
-    ['WPS', 'https://www.wps.cn', 'wps'],
-    ['Arco Design', 'https://arco.design', 'arco'],
-    ['Ant Design Vue', 'https://antdv.com', 'antdv'],
-  ];
+  // 与「添加图标 → 热门」分类前 20 项保持一致（共享 HOT_SITE_SEEDS 单一来源）
+  const icons: Array<[string, string, string]> = HOT_SITE_SEEDS.map((s) => [s.name, s.url, s.brand]);
 
   const insert = sqlite.prepare(`
     INSERT INTO nodes (

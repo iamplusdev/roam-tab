@@ -105,6 +105,14 @@ export const iconUploadBody = {
   },
 };
 
+export const iconFetchBody = {
+  type: 'object' as const,
+  required: ['url'],
+  properties: {
+    url: { type: 'string' as const, minLength: 1, maxLength: 2048 },
+  },
+};
+
 export const pinBody = {
   type: 'object' as const,
   required: ['url'],

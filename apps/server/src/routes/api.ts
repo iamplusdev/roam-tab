@@ -4,9 +4,10 @@ import type { DB } from '../db/index.js';
 import { settings, conflictLog, backups } from '../db/schema.js';
 import type { SecretStore } from '../services/secret-store.js';
 import type { IconService } from '../services/icon-service.js';
+import type { IconFetchService } from '../services/icon-fetch-service.js';
 import type { RealtimeBus } from '../realtime.js';
 import {
-  settingsBody, nodeCreateBody, nodePatchBody, reorderBody, groupBody, groupIdBody, importBody, pinBody, iconUploadBody,
+  settingsBody, nodeCreateBody, nodePatchBody, reorderBody, groupBody, groupIdBody, importBody, pinBody, iconUploadBody, iconFetchBody,
 } from './schemas.js';
 import { NodeService } from '../services/node-service.js';
 import { ScanService } from '../services/scan-service.js';
@@ -32,6 +33,7 @@ export interface ApiOptions {
   syncService: SyncService;
   secrets: SecretStore;
   iconService: IconService;
+  iconFetchService: IconFetchService;
   events: RealtimeBus;
   basePath: string;
 }
@@ -50,7 +52,7 @@ function mergeSettingsCompat(current: Settings, rawPatch: unknown): Settings {
 }
 
 export async function registerApi(app: FastifyInstance, opts: ApiOptions) {
-  const { db, nodeService, scanService, syncService, secrets, iconService, events, basePath } = opts;
+  const { db, nodeService, scanService, syncService, secrets, iconService, iconFetchService, events, basePath } = opts;
   const prefix = `${basePath}/api`.replace(/\/+/g, '/');
 
   function readSettings(): Settings {
@@ -376,6 +378,12 @@ export async function registerApi(app: FastifyInstance, opts: ApiOptions) {
     const result = iconService.upload((request.body ?? {}) as Record<string, unknown>);
     reply.code(201);
     return result;
+  });
+
+  // 按网址抓取图标：解析站点 favicon / apple-touch-icon / og:image 并保存为本地图标
+  app.post(`${prefix}/icons/fetch`, { schema: { body: iconFetchBody } }, async (request) => {
+    const { url } = request.body as { url: string };
+    return iconFetchService.fetch(url);
   });
 
   app.get(`${basePath}/api-icons/:ref`, async (request, reply) => {

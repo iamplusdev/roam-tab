@@ -10,7 +10,8 @@ Docker 部署的自托管起始页：聚合搜索、图标管理、文件夹拖�
 - 右键菜单：打开后自动聚焦第一项，`↑/↓` 切换、`Home/End` 跳转、`Enter` 执行、`Esc` 关闭；多地址时「打开」「复制链接」子菜单支持 `→` 进入、`←`/`Esc` 返回，单地址时直接执行
 - 弹窗（添加/编辑、固定、设置）：`Esc` 关闭，`Tab` 在弹窗内循环，关闭后焦点回到触发元素
 - 搜索：`/` 聚焦搜索框，输入框内 `Tab` 切换搜索引擎，`Enter` 提交；可直接粘贴 URL 跳转
-- 图标降级：favicon / 上传图标加载失败自动回退为首字母或内置图标；favicon 留空时自动尝试站点 `/favicon.ico`
+- 图标降级：favicon / 抓取 / 上传图标加载失败自动回退为首字母或内置图标；favicon 留空时自动尝试站点 `/favicon.ico`
+- 新增图标支持三种图标来源：按地址抓取（站点 favicon / apple-touch-icon / og:image）、上传本地图片、填写图标链接（favicon URL），另可用内置 / 首字母图标；抓取按钮在填写地址后可用，成功后自动保存为本地图标
 
 
 ## 已实现的 WebDAV 同步（阶段 4）
@@ -75,7 +76,7 @@ Docker 部署的自托管起始页：聚合搜索、图标管理、文件夹拖�
 - 前端：React 18 + Vite + TypeScript + Tailwind CSS + Zustand
 - 后端：Fastify + TypeScript + better-sqlite3 + Drizzle ORM
 - 包管理：pnpm workspace（Node ≥ 22）
-- 加载策略：设置中心、网址导航、编辑弹窗与品牌图标库按交互懒加载；首屏主包约 110KB gzip（拆分前 192KB），无站点品牌图标时不会下载 48KB gzip 的品牌 chunk
+- 加载策略：设置中心、网址导航、编辑弹窗按交互懒加载；首屏主包约 111KB gzip（拆分前 192KB）；初始 20 个图标即热门站点品牌，品牌 chunk（约 48KB gzip）随首屏加载，其余站点品牌按需补齐
 
 ## 本地开发
 
@@ -101,7 +102,7 @@ corepack pnpm test:e2e         # Playwright E2E（系统 Chrome，独立 DB 与 
 corepack pnpm verify           # 以上四步一次跑完
 ```
 
-合并引擎的属性测试（fast-check）会随机生成操作序列，验证任意顺序下多端收敛、墓碑不复活、修复后树无环——这是同步正确性的主要保障，改动合并逻辑后务必运行。GitHub Actions（`.github/workflows/ci.yml`）在 push / PR 时执行同样四步；E2E 10 项，覆盖首屏、API 边界、凭据脱敏、单/多地址右键菜单、畸形请求拒绝、按需加载、上传图标、PWA 离线快照、状态推送、搜索与设置中心，使用 `.workbuddy/tmp/e2e/` 下的独立数据库，不影响本地预览数据。
+合并引擎的属性测试（fast-check）会随机生成操作序列，验证任意顺序下多端收敛、墓碑不复活、修复后树无环——这是同步正确性的主要保障，改动合并逻辑后务必运行。GitHub Actions（`.github/workflows/ci.yml`）在 push / PR 时执行同样四步；E2E 13 项，覆盖首屏、初始图标 seed、按地址抓取图标、API 边界、凭据脱敏、单/多地址右键菜单、畸形请求拒绝、按需加载、上传图标、PWA 离线快照、状态推送、搜索与设置中心，使用 `.workbuddy/tmp/e2e/` 下的独立数据库，不影响本地预览数据。
 
 ## 数据库迁移
 
@@ -244,7 +245,8 @@ location /roamtab/ {
 | GET | `/api/sync/status` | 同步状态、ETag、能力探测、冲突数、待同步操作数 |
 | GET | `/api/sync/conflicts` | 冲突日志 |
 | POST | `/api/icons` | 上传图标（base64，≤512KB，按内容哈希去重） |
-| GET | `/api-icons/:ref` | 读取上传图标（`immutable` 缓存） |
+| POST | `/api/icons/fetch` | 按网址抓取图标（解析 favicon / apple-touch-icon / og:image，仅 http(s)） |
+| GET | `/api-icons/:ref` | 读取上传 / 抓取图标（`immutable` 缓存） |
 | GET | `/api/events` | SSE 变更推送（写操作 / 后台同步完成后按需刷新） |
 | GET | `/api/health` | 健康检查 |
 
@@ -258,10 +260,11 @@ location /roamtab/ {
 - **PWA**：`manifest.webmanifest` + `sw.js` 缓存页面与静态资源（API 与 `/api-icons/` 永不缓存），可安装为独立窗口应用。
 - **本地快照**：每次成功加载后把节点与脱敏设置写入 localStorage；服务不可达时以最近快照渲染首屏并显示「当前离线（只读浏览）」，避免白屏，恢复后可点「重试连接」。离线不做写队列，避免与 HLC 同步产生冲突。
 - **上传图标**：编辑弹窗的「图标来源 → 上传图标」支持 PNG / JPEG / WebP / GIF / SVG（≤512KB），服务端校验文件魔数、按 SHA-256 哈希去重存到 `data/icons/`，元数据记入 `icon_files`。**图标文件不纳入 WebDAV 快照**（技术方案 13.2 待定项结论），其它设备缺文件时自动降级为首字母图标。
+- **按地址抓取图标**：新增图标弹窗填写访问地址后点「根据地址抓取图标」，服务端请求页面解析 `link[rel*=icon]`、`apple-touch-icon`、og:image 并回退 `/favicon.ico`，按分值依次下载、校验魔数后存入本地图标库（与上传共用去重）；支持 ICO / PNG / JPEG / WebP / GIF / SVG，限制重定向与响应大小，拒绝云元数据地址，内网 / 组网站点可抓取（该接口受 API token 与同源 Origin 保护）。
 - **状态推送**：服务端在写操作与后台 WebDAV 同步完成后经 SSE 广播变更，前端合并 250ms 内的事件后按需刷新，取代定时全量轮询；断线按 1s → 30s 指数退避重连。
 
 ## 数据说明
 
-- 首次启动自动写入 14 个示例图标，便于开箱查看；数据库非空时不重复写入。
+- 首次启动自动写入「添加图标 → 热门」分类的前 20 个站点作为初始图标（与 `@roamtab/shared` 的 `HOT_SITE_SEEDS` 单一来源），数据库非空时不重复写入。
 - `data/roamtab.db`（SQLite）、`data/roamtab.db.key`（凭据加密密钥）、`data/icons/`（上传图标）都属于本地资产，备份时需一并保留。
 - 每次节点变更都会写入 `op_queue`（离线队列基础）和 HLC 时间戳，为阶段 4 的 WebDAV 同步预留。

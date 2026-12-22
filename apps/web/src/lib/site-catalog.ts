@@ -2,6 +2,8 @@
  * 网址导航目录：添加图标时按分类挑选常用网站。
  * 纯前端静态数据，不依赖外网即可浏览；站点图标来自 brand-icons.ts。
  */
+import { HOT_SITE_SEEDS } from '@roamtab/shared';
+
 export const SITE_CATEGORIES = [
   '浏览器',
   'AI',
@@ -1601,9 +1603,14 @@ const HOT_IDS = [
 
 const siteById = new Map(SITE_CATALOG.map((s) => [s.id, s]));
 
-export const HOT_SITES: CatalogSite[] = HOT_IDS.map((id) => siteById.get(id)).filter(
-  (s): s is CatalogSite => Boolean(s),
-);
+/** 热门前 20 与服务端初始图标共用 @roamtab/shared 的 HOT_SITE_SEEDS，保证名称/地址/品牌一致 */
+const SEED_OVERRIDES = new Map(HOT_SITE_SEEDS.map((s) => [s.id, s]));
+export const HOT_SITES: CatalogSite[] = HOT_IDS.map((id) => {
+  const site = siteById.get(id);
+  if (!site) return undefined;
+  const seed = SEED_OVERRIDES.get(id);
+  return seed ? { ...site, name: seed.name, url: seed.url, brand: seed.brand } : site;
+}).filter((s): s is CatalogSite => Boolean(s));
 
 /** 搜索站点：空格分词，全部命中名称/描述/分类/网址/关键词才返回 */
 export function searchSites(query: string): CatalogSite[] {

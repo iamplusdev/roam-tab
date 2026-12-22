@@ -79,7 +79,7 @@
 | 内外网判定 | **初版删除**，用户为每个服务填写一个反代地址 |
 | 发现项与正式数据 | Discovery 不参与同步；固定后转为 Node |
 | 同步正确性 | HLC 记录级 LWW + 结构整组采用 + 永久墓碑 + 合并后修复 |
-| 图标 | 外部 favicon / 内置图标 / 上传图标；**不做容器镜像推断** |
+| 图标 | 外部 favicon / 内置图标 / 上传图标 / 按地址抓取（favicon / apple-touch-icon / og:image）；**不做容器镜像推断** |
 | 拖拽 | dnd-kit，扁平 Node + `parentId` + `orderIndex` |
 
 ---
@@ -490,6 +490,7 @@ DSM 内置反向代理：来源 `roamtab.example.com` / 目标 `http://localhost
 | WebDAV 凭据泄露 | 仅后端保存、AES-256-GCM 加密存 `app_secrets`（密钥为 `<DB>.key` 或 `ROAMTAB_SECRET_KEY`）、API 脱敏、导出与同步快照均不含密码；旧版 `sync_state.etag` 明文启动时自动迁移抹除；建议应用专用密码 |
 | 同步覆盖丢失 | If-Match + 412 合并 + HLC 记录级裁决 + 永久墓碑 + 冲突日志 |
 | 上传图标恶意文件 | 限制类型与大小，按内容哈希存储，不执行 |
+| 按网址抓取图标 SSRF | 仅 http(s)、限制重定向与响应大小、拒绝云元数据地址；写接口受 API token 与同源 Origin 保护，内网 / 组网站点按需放行 |
 | 发现项污染同步 | Discovery 不参与 WebDAV |
 | XSS | 图标 URL 与名称输出转义，限制 `javascript:` 等协议 |
 | 任意网页发起写操作 | 写操作同源 `Origin` 校验（无 Origin 的服务端调用放行），`ROAMTAB_ALLOWED_ORIGINS` 白名单放行跨域写，`ROAMTAB_STRICT_ORIGIN=0` 可关闭；CORS 跨域读仍全放行 |
@@ -505,7 +506,7 @@ DSM 内置反向代理：来源 `roamtab.example.com` / 目标 `http://localhost
 2. **纯函数单测（已落地）**：`cmpHlc` / `nowHlc` / `observeHlc` / `mergeRecords` / `mergeOrders` / `applyTombstones` / `repairTree`，另含地址归一化与统一网络优先级/可达性选择；共 30 项，由 CI 执行。
 3. **WebDAV 兼容性矩阵（待补）**：坚果云、Nextcloud、Baikal 等，验证 ETag 能力探测与两条降级路径。
 4. **扫描单测（待补）**：用固定 `containers/json` fixture 验证名称与端口提取；验证代理对非白名单路径返回 403。
-5. **E2E（Playwright，部分落地）**：`e2e/app.spec.ts` 使用系统 Chrome + 独立数据库，10 项用例覆盖首屏、API 边界、凭据脱敏、单/多地址右键菜单、畸形请求拒绝、按需加载、上传图标、PWA 离线快照、状态推送、搜索与设置中心；CI 中自动执行。拖拽三场景、固定发现项、导入导出用例待补。
+5. **E2E（Playwright，部分落地）**：`e2e/app.spec.ts` 使用系统 Chrome + 独立数据库，13 项用例覆盖首屏、初始图标 seed、按地址抓取图标（含危险协议 / 元数据拦截）、API 边界、凭据脱敏、单/多地址右键菜单、畸形请求拒绝、按需加载、上传图标、PWA 离线快照、状态推送、搜索与设置中心；CI 中自动执行。拖拽三场景、固定发现项、导入导出用例待补。
 
 ---
 

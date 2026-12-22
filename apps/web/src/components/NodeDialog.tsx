@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ChevronRight, Compass, Image as ImageIcon, X } from 'lucide-react';
+import { ChevronRight, Compass, Download, Image as ImageIcon, Loader2, X } from 'lucide-react';
 import {
   NETWORK_SCOPES,
   normalizeLinkUrl,
@@ -45,6 +45,9 @@ export function NodeDialog({ open, node, onClose, onBrowse }: Props) {
   const [iconRef, setIconRef] = useState('');
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [fetching, setFetching] = useState(false);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [fetchSource, setFetchSource] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [urlInvalid, setUrlInvalid] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -71,6 +74,9 @@ export function NodeDialog({ open, node, onClose, onBrowse }: Props) {
     setIconUrl(node?.iconUrl ?? '');
     setIconRef(node?.iconType === 'upload' ? (node.iconRef ?? '') : '');
     setUploadError(null);
+    setFetching(false);
+    setFetchError(null);
+    setFetchSource(null);
   }, [open, node, clearError]);
 
   if (!open) return null;
@@ -118,6 +124,29 @@ export function NodeDialog({ open, node, onClose, onBrowse }: Props) {
       setUploadError(err instanceof Error ? err.message : '上传失败');
     } finally {
       setUploading(false);
+    }
+  };
+
+  /** 根据当前填写的地址抓取站点图标，成功后作为上传图标保存到本地 */
+  const fetchFromUrl = async () => {
+    const source = previewUrl;
+    if (!source) {
+      setFetchError('请先在上方填写访问地址');
+      return;
+    }
+    setFetching(true);
+    setFetchError(null);
+    setFetchSource(null);
+    try {
+      const result = await api.fetchIcon(source);
+      setIconType('upload');
+      setIconRef(result.ref);
+      setFetchSource(result.sourceUrl);
+      setUploadError(null);
+    } catch (err) {
+      setFetchError(err instanceof Error ? err.message : '抓取失败，请稍后重试');
+    } finally {
+      setFetching(false);
     }
   };
 
@@ -353,6 +382,29 @@ export function NodeDialog({ open, node, onClose, onBrowse }: Props) {
                 </label>
               )}
             </div>
+
+            {/* 根据填写的地址自动抓取站点图标（favicon / apple-touch-icon / og:image） */}
+            <button
+              type="button"
+              onClick={() => void fetchFromUrl()}
+              disabled={fetching || !previewUrl}
+              className="mb-2 flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-accent/35 bg-accent-soft/60 px-3.5 py-2.5 text-[13px] font-medium text-accent transition hover:bg-accent-soft active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {fetching ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
+              {fetching ? '正在抓取图标…' : '根据地址抓取图标'}
+            </button>
+            {fetchSource && (
+              <p className="-mt-0.5 mb-3 truncate text-[11px] text-emerald-600" title={fetchSource}>
+                已抓取并保存图标 · {fetchSource}
+              </p>
+            )}
+            {fetchError && (
+              <p className="-mt-0.5 mb-3 text-[11px] text-red-500">{fetchError}</p>
+            )}
+            {!previewUrl && type === 'link' && (
+              <p className="-mt-0.5 mb-3 text-[11px] text-slate-400">填写访问地址后可按地址抓取图标</p>
+            )}
+
             {iconType === 'favicon' && (
               <p className="-mt-1 mb-3 text-[11px] leading-relaxed text-slate-400">
                 留空时会尝试加载站点根目录的 /favicon.ico；局域网 / 组网站点需当前设备可访问，加载失败自动降级为首字母图标。

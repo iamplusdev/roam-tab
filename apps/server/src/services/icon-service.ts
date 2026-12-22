@@ -13,6 +13,9 @@ const MIME_EXT: Record<string, string> = {
   'image/webp': 'webp',
   'image/gif': 'gif',
   'image/svg+xml': 'svg',
+  // 站点 favicon 多为 ICO；按网址抓取时直接保留原格式
+  'image/x-icon': 'ico',
+  'image/vnd.microsoft.icon': 'ico',
 };
 
 export interface UploadedIcon {
@@ -38,8 +41,7 @@ export class IconService {
 
   upload(input: { filename?: unknown; mime?: unknown; data?: unknown }): UploadedIcon {
     const mime = typeof input.mime === 'string' ? input.mime : '';
-    const ext = MIME_EXT[mime];
-    if (!ext) throw new HttpError(400, '仅支持 PNG / JPEG / WebP / GIF / SVG 图标');
+    if (!MIME_EXT[mime]) throw new HttpError(400, '仅支持 PNG / JPEG / WebP / GIF / SVG 图标');
     if (typeof input.data !== 'string' || !input.data) throw new HttpError(400, '缺少图标数据');
 
     const base64 = input.data.replace(/^data:[^;]+;base64,/i, '');
@@ -49,6 +51,13 @@ export class IconService {
     } catch {
       throw new HttpError(400, '图标数据不是合法的 base64');
     }
+    return this.store(buffer, mime, typeof input.filename === 'string' ? input.filename : undefined);
+  }
+
+  /** 保存已解析好的图片字节（上传与「按网址抓取」共用同一套校验与去重） */
+  store(buffer: Buffer, mime: string, filename?: string): UploadedIcon {
+    const ext = MIME_EXT[mime];
+    if (!ext) throw new HttpError(400, '仅支持 PNG / JPEG / WebP / GIF / SVG 图标');
     if (buffer.length === 0 || buffer.length > MAX_SIZE) {
       throw new HttpError(400, `图标大小需在 1B ~ ${MAX_SIZE / 1024}KB 之间`);
     }
@@ -61,7 +70,7 @@ export class IconService {
       writeFileSync(resolve(this.dir, ref), buffer);
       this.db.insert(iconFiles).values({
         ref,
-        filename: typeof input.filename === 'string' ? input.filename.slice(0, 200) : ref,
+        filename: filename ? filename.slice(0, 200) : ref,
         hash,
         mime,
         size: buffer.length,
@@ -98,6 +107,9 @@ function validateContent(buf: Buffer, mime: string): boolean {
       const text = buf.toString('utf8');
       return /<svg[\s>]/i.test(text) && !/<script|javascript:|\son[a-z]+\s*=/i.test(text);
     }
+    case 'image/x-icon':
+    case 'image/vnd.microsoft.icon':
+      return buf[0] === 0x00 && buf[1] === 0x00 && (buf[2] === 0x01 || buf[2] === 0x02) && buf[3] === 0x00;
     default:
       return false;
   }
