@@ -69,20 +69,26 @@ export class NodeService {
   constructor(
     private db: DB,
     private hlc: HlcGenerator,
+    /** 工作区所有者：账号 id 或 LOCAL_OWNER（旧共享数据） */
+    private readonly ownerId: string,
   ) {}
 
   list(): Node[] {
     const rows = this.db
       .select()
       .from(nodes)
-      .where(eq(nodes.deleted, false))
+      .where(and(eq(nodes.ownerId, this.ownerId), eq(nodes.deleted, false)))
       .orderBy(asc(nodes.orderIndex), asc(nodes.id))
       .all();
     return rows.map(rowToNode);
   }
 
   get(id: string): Node | null {
-    const row = this.db.select().from(nodes).where(eq(nodes.id, id)).get();
+    const row = this.db
+      .select()
+      .from(nodes)
+      .where(and(eq(nodes.id, id), eq(nodes.ownerId, this.ownerId)))
+      .get();
     return row ? rowToNode(row) : null;
   }
 
@@ -162,6 +168,7 @@ export class NodeService {
       .insert(nodes)
       .values({
         id: node.id,
+        ownerId: this.ownerId,
         type: node.type,
         parentId: node.parentId,
         orderIndex: node.orderIndex,
@@ -300,7 +307,7 @@ export class NodeService {
           hlcC: hlc.c,
           hlcId: hlc.id,
         })
-        .where(eq(nodes.id, id))
+        .where(and(eq(nodes.id, id), eq(nodes.ownerId, this.ownerId)))
         .run();
       this.enqueue('upsert', id, merged, tx);
       // 跨文件夹移动（PATCH parentId）时同步维护两端顺序
@@ -340,7 +347,7 @@ export class NodeService {
           hlcC: stamp.c,
           hlcId: stamp.id,
         })
-        .where(eq(nodes.id, id))
+        .where(and(eq(nodes.id, id), eq(nodes.ownerId, this.ownerId)))
         .run();
       this.enqueue('upsert', id, moved, tx);
 
@@ -348,7 +355,7 @@ export class NodeService {
         const childStamp = this.hlc.now();
         tx.update(nodes)
           .set({ groupId: targetGroupId, hlcP: childStamp.p, hlcC: childStamp.c, hlcId: childStamp.id })
-          .where(eq(nodes.id, child.id))
+          .where(and(eq(nodes.id, child.id), eq(nodes.ownerId, this.ownerId)))
           .run();
         this.enqueue('upsert', child.id, { ...child, groupId: targetGroupId, hlc: childStamp }, tx);
       }
@@ -400,7 +407,7 @@ export class NodeService {
             hlcC: stamp.c,
             hlcId: stamp.id,
           })
-          .where(eq(nodes.id, child.id))
+          .where(and(eq(nodes.id, child.id), eq(nodes.ownerId, this.ownerId)))
           .run();
         this.enqueue(
           'move',
@@ -412,18 +419,20 @@ export class NodeService {
 
       tx.update(nodes)
         .set({ deleted: true, deletedAt, hlcP: stamp.p, hlcC: stamp.c, hlcId: stamp.id })
-        .where(eq(nodes.id, id))
+        .where(and(eq(nodes.id, id), eq(nodes.ownerId, this.ownerId)))
         .run();
       tx.insert(tombstones)
-        .values({ nodeId: id, hlcP: stamp.p, hlcC: stamp.c, hlcId: stamp.id, deletedAt })
+        .values({ ownerId: this.ownerId, nodeId: id, hlcP: stamp.p, hlcC: stamp.c, hlcId: stamp.id, deletedAt })
         .onConflictDoUpdate({
-          target: tombstones.nodeId,
+          target: [tombstones.ownerId, tombstones.nodeId],
           set: { hlcP: stamp.p, hlcC: stamp.c, hlcId: stamp.id, deletedAt },
         })
         .run();
       this.enqueue('delete', id, undefined, tx);
 
-      tx.delete(folderOrders).where(eq(folderOrders.folderId, id)).run();
+      tx.delete(folderOrders)
+        .where(and(eq(folderOrders.ownerId, this.ownerId), eq(folderOrders.folderId, id)))
+        .run();
       this.writeFolderOrder(tx, folder.parentId ?? 'root', stamp);
     });
 
@@ -458,7 +467,7 @@ export class NodeService {
               hlcC: hlc.c,
               hlcId: hlc.id,
             })
-            .where(eq(nodes.id, child.id))
+            .where(and(eq(nodes.id, child.id), eq(nodes.ownerId, this.ownerId)))
             .run();
           this.enqueue('move', child.id, { id: child.id, parentId: null, orderIndex: nextIndex }, tx);
           nextIndex++;
@@ -467,13 +476,13 @@ export class NodeService {
 
       tx.update(nodes)
         .set({ deleted: true, deletedAt, hlcP: hlc.p, hlcC: hlc.c, hlcId: hlc.id })
-        .where(eq(nodes.id, id))
+        .where(and(eq(nodes.id, id), eq(nodes.ownerId, this.ownerId)))
         .run();
 
       tx.insert(tombstones)
-        .values({ nodeId: id, hlcP: hlc.p, hlcC: hlc.c, hlcId: hlc.id, deletedAt })
+        .values({ ownerId: this.ownerId, nodeId: id, hlcP: hlc.p, hlcC: hlc.c, hlcId: hlc.id, deletedAt })
         .onConflictDoUpdate({
-          target: tombstones.nodeId,
+          target: [tombstones.ownerId, tombstones.nodeId],
           set: { hlcP: hlc.p, hlcC: hlc.c, hlcId: hlc.id, deletedAt },
         })
         .run();
@@ -481,7 +490,9 @@ export class NodeService {
       this.enqueue('delete', id, undefined, tx);
 
       // 被删文件夹自身的顺序记录作废；父级容器移除该 id
-      tx.delete(folderOrders).where(eq(folderOrders.folderId, id)).run();
+      tx.delete(folderOrders)
+        .where(and(eq(folderOrders.ownerId, this.ownerId), eq(folderOrders.folderId, id)))
+        .run();
       this.writeFolderOrder(tx, existing.parentId ?? 'root');
       if (children.length > 0) this.writeFolderOrder(tx, 'root');
     });
@@ -555,7 +566,7 @@ export class NodeService {
             hlcC: hlc.c,
             hlcId: hlc.id,
           })
-          .where(eq(nodes.id, item.id))
+          .where(and(eq(nodes.id, item.id), eq(nodes.ownerId, this.ownerId)))
           .run();
         this.enqueue(
           'move',
@@ -611,6 +622,7 @@ export class NodeService {
       tx.insert(nodes)
         .values({
           id: folderId,
+          ownerId: this.ownerId,
           type: 'folder',
           parentId: targetParent,
           orderIndex: targetOrder,
@@ -644,7 +656,7 @@ export class NodeService {
             hlcC: stamp.c,
             hlcId: stamp.id,
           })
-          .where(eq(nodes.id, child.id))
+          .where(and(eq(nodes.id, child.id), eq(nodes.ownerId, this.ownerId)))
           .run();
         this.enqueue('move', child.id, { id: child.id, parentId: folderId, orderIndex: idx }, tx);
       });
@@ -724,9 +736,9 @@ export class NodeService {
           .where(eq(nodes.id, existing.id))
           .run();
         tx.insert(tombstones)
-          .values({ nodeId: existing.id, hlcP: hlc.p, hlcC: hlc.c, hlcId: hlc.id, deletedAt })
+          .values({ ownerId: this.ownerId, nodeId: existing.id, hlcP: hlc.p, hlcC: hlc.c, hlcId: hlc.id, deletedAt })
           .onConflictDoUpdate({
-            target: tombstones.nodeId,
+            target: [tombstones.ownerId, tombstones.nodeId],
             set: { hlcP: hlc.p, hlcC: hlc.c, hlcId: hlc.id, deletedAt },
           })
           .run();
@@ -759,15 +771,18 @@ export class NodeService {
           deletedAt: null,
         };
         if (currentIds.has(node.id)) {
-          tx.update(nodes).set(updateValues).where(eq(nodes.id, node.id)).run();
+          tx.update(nodes)
+            .set(updateValues)
+            .where(and(eq(nodes.id, node.id), eq(nodes.ownerId, this.ownerId)))
+            .run();
         } else {
-          tx.insert(nodes).values({ id: node.id, ...updateValues }).run();
+          tx.insert(nodes).values({ id: node.id, ownerId: this.ownerId, ...updateValues }).run();
         }
         this.enqueue('upsert', node.id, restored, tx);
       }
 
-      // 3) 重建全部顺序表
-      tx.delete(folderOrders).run();
+      // 3) 重建全部顺序表（仅当前工作区）
+      tx.delete(folderOrders).where(eq(folderOrders.ownerId, this.ownerId)).run();
       const stamp = this.hlc.now();
       this.writeFolderOrder(tx, 'root', stamp);
       for (const node of valid.values()) {
@@ -785,7 +800,11 @@ export class NodeService {
       .select()
       .from(nodes)
       .where(
-        and(eq(nodes.deleted, false), parentId === null ? isNull(nodes.parentId) : eq(nodes.parentId, parentId)),
+        and(
+          eq(nodes.ownerId, this.ownerId),
+          eq(nodes.deleted, false),
+          parentId === null ? isNull(nodes.parentId) : eq(nodes.parentId, parentId),
+        ),
       )
       .all();
     return rows.map(rowToNode).sort(byOrder);
@@ -834,6 +853,7 @@ export class NodeService {
     exec
       .insert(folderOrders)
       .values({
+        ownerId: this.ownerId,
         folderId: key,
         idsJson: JSON.stringify(ids),
         hlcP: stamp.p,
@@ -841,7 +861,7 @@ export class NodeService {
         hlcId: stamp.id,
       })
       .onConflictDoUpdate({
-        target: folderOrders.folderId,
+        target: [folderOrders.ownerId, folderOrders.folderId],
         set: { idsJson: JSON.stringify(ids), hlcP: stamp.p, hlcC: stamp.c, hlcId: stamp.id },
       })
       .run();
@@ -858,6 +878,7 @@ export class NodeService {
       .insert(opQueue)
       .values({
         id: crypto.randomUUID(),
+        ownerId: this.ownerId,
         hlcP: hlc.p,
         hlcC: hlc.c,
         hlcId: hlc.id,

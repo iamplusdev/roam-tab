@@ -764,3 +764,4 @@ export function newId(): string {
 
 export * from './merge-engine';
 export * from './hot-sites';
+export * from './bookmarks';

@@ -855,6 +855,7 @@ export function IconGrid() {
 
             <button
               type="button"
+              data-add-tile
               onClick={() => setPickerOpen(true)}
               title="添加图标"
               className={`group flex h-full w-full transition focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70 ${

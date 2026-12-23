@@ -1,4 +1,4 @@
-import { desc, eq, inArray, lt } from 'drizzle-orm';
+import { and, desc, eq, inArray, lt } from 'drizzle-orm';
 import type {
   Node, Tombstone, FolderOrder, ConflictLog, SyncSnapshot, SyncMeta,
 } from '@roamtab/shared';
@@ -8,6 +8,7 @@ import { nodes, tombstones, folderOrders, conflictLog, syncState, settings, opQu
 import { HlcGenerator } from '../hlc.js';
 import { WebDavClient, type DavProbe, type WebDavCredentials } from './webdav-client.js';
 import type { SecretStore } from './secret-store.js';
+import { webdavSecretKey } from '../owner.js';
 
 const SYNC_KEY = 'nodes.json';
 const CAPABILITIES_KEY = 'nodes.json:capabilities';
@@ -39,6 +40,10 @@ export interface SyncOutcome {
   error?: string;
 }
 
+/**
+ * 单个工作区的 WebDAV 同步：每个 owner 一个实例（见 app.ts 的 syncFor 缓存），
+ * 配置、密码、远端快照、同步状态、冲突日志、待同步队列均按 owner 隔离。
+ */
 export class SyncService {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private running = false;
@@ -48,12 +53,17 @@ export class SyncService {
     private db: DB,
     private hlc: HlcGenerator,
     private secrets: SecretStore,
+    private readonly ownerId: string,
     private onChange?: () => void,
   ) {}
 
   // ---------- 凭据与配置 ----------
   private getConfig(): { enabled: boolean; creds: WebDavCredentials | null; intervalMs: number } {
-    const row = this.db.select().from(settings).where(eq(settings.key, 'main')).get();
+    const row = this.db
+      .select()
+      .from(settings)
+      .where(and(eq(settings.ownerId, this.ownerId), eq(settings.key, 'main')))
+      .get();
     let parsed: { webdav?: { url?: string; remotePath?: string; username?: string; enabled?: boolean }; sync?: { intervalMs?: number } } = {};
     try { parsed = row ? JSON.parse(row.valueJson) : {}; } catch { /* ignore */ }
     const wd = parsed.webdav;
@@ -66,7 +76,7 @@ export class SyncService {
         url: wd.url,
         remotePath: wd.remotePath,
         username: wd.username,
-        password: this.secrets.get('webdav_password') ?? undefined,
+        password: this.secrets.get(webdavSecretKey(this.ownerId)) ?? undefined,
       },
       intervalMs: parsed.sync?.intervalMs ?? 30_000,
     };
@@ -74,9 +84,19 @@ export class SyncService {
 
   // ---------- 快照构建 / 落库 ----------
   private buildSnapshot(baseETag: string | null): SyncSnapshot {
-    const allNodes = this.db.select().from(nodes).all().map(rowToNode);
-    const allTombstones = this.db.select().from(tombstones).all().map(rowToTombstone);
-    const allOrders = this.db.select().from(folderOrders).all().map(rowToOrder);
+    const allNodes = this.db.select().from(nodes).where(eq(nodes.ownerId, this.ownerId)).all().map(rowToNode);
+    const allTombstones = this.db
+      .select()
+      .from(tombstones)
+      .where(eq(tombstones.ownerId, this.ownerId))
+      .all()
+      .map(rowToTombstone);
+    const allOrders = this.db
+      .select()
+      .from(folderOrders)
+      .where(eq(folderOrders.ownerId, this.ownerId))
+      .all()
+      .map(rowToOrder);
     const meta: SyncMeta = {
       schemaVersion: 1,
       deviceId: this.hlc.deviceId,
@@ -87,32 +107,33 @@ export class SyncService {
     return { meta, nodes: allNodes, tombstones: allTombstones, orders: allOrders, conflicts: [] };
   }
 
-  /** 把合并结果整表写回 SQLite（事务内完成，避免中间态） */
+  /** 把合并结果写回当前工作区（事务内完成，避免中间态；其它账号数据不受影响） */
   private applySnapshot(snapshot: SyncSnapshot): void {
+    const ownerId = this.ownerId;
     this.db.transaction((tx) => {
-      tx.delete(nodes).run();
+      tx.delete(nodes).where(eq(nodes.ownerId, ownerId)).run();
       for (const n of snapshot.nodes) {
         // 兼容旧版快照：network / urls 中的 'public' 统一归一化为 public4 / public6
         const network = normalizeNetworkScope(n.network, n.url) ?? null;
         const urls = normalizeNodeUrls(n.urls);
         tx.insert(nodes).values({
-          id: n.id, type: n.type, parentId: n.parentId, orderIndex: n.orderIndex, name: n.name,
+          id: n.id, ownerId, type: n.type, parentId: n.parentId, orderIndex: n.orderIndex, name: n.name,
           groupId: n.groupId ?? null,
           url: n.url, network, urlsJson: urls ? JSON.stringify(urls) : null, iconType: n.iconType, iconUrl: n.iconUrl, iconName: n.iconName,
           iconRef: n.iconRef, isExpanded: n.isExpanded, hlcP: n.hlc.p, hlcC: n.hlc.c, hlcId: n.hlc.id,
           createdAt: n.createdAt, deleted: n.deleted ?? false, deletedAt: n.deletedAt ?? null,
         }).run();
       }
-      tx.delete(tombstones).run();
+      tx.delete(tombstones).where(eq(tombstones.ownerId, ownerId)).run();
       for (const t of snapshot.tombstones) {
         tx.insert(tombstones).values({
-          nodeId: t.nodeId, hlcP: t.hlc.p, hlcC: t.hlc.c, hlcId: t.hlc.id, deletedAt: t.deletedAt,
+          ownerId, nodeId: t.nodeId, hlcP: t.hlc.p, hlcC: t.hlc.c, hlcId: t.hlc.id, deletedAt: t.deletedAt,
         }).run();
       }
-      tx.delete(folderOrders).run();
+      tx.delete(folderOrders).where(eq(folderOrders.ownerId, ownerId)).run();
       for (const o of snapshot.orders) {
         tx.insert(folderOrders).values({
-          folderId: o.folderId, idsJson: JSON.stringify(o.ids), hlcP: o.hlc.p, hlcC: o.hlc.c, hlcId: o.hlc.id,
+          ownerId, folderId: o.folderId, idsJson: JSON.stringify(o.ids), hlcP: o.hlc.p, hlcC: o.hlc.c, hlcId: o.hlc.id,
         }).run();
       }
     });
@@ -121,14 +142,22 @@ export class SyncService {
 
   /** 墓碑常态永久保留；仅在数量异常增长时清理 TTL 之外的最旧项 */
   private trimTombstones(): void {
-    const count = this.db.select({ nodeId: tombstones.nodeId }).from(tombstones).all().length;
+    const count = this.db
+      .select({ nodeId: tombstones.nodeId })
+      .from(tombstones)
+      .where(eq(tombstones.ownerId, this.ownerId))
+      .all().length;
     if (count <= MAX_TOMBSTONES) return;
-    this.db.delete(tombstones).where(lt(tombstones.deletedAt, Date.now() - TOMBSTONE_TTL_MS)).run();
+    this.db
+      .delete(tombstones)
+      .where(and(eq(tombstones.ownerId, this.ownerId), lt(tombstones.deletedAt, Date.now() - TOMBSTONE_TTL_MS)))
+      .run();
   }
 
   private appendConflicts(conflicts: ConflictLog[]): void {
     for (const c of conflicts) {
       this.db.insert(conflictLog).values({
+        ownerId: this.ownerId,
         nodeId: c.nodeId, field: c.field ?? null,
         localP: c.local.p, localC: c.local.c, localId: c.local.id,
         remoteP: c.remote.p, remoteC: c.remote.c, remoteId: c.remote.id,
@@ -138,11 +167,12 @@ export class SyncService {
     this.trimConflictLog();
   }
 
-  /** 冲突日志按检测时间保留最近 MAX_CONFLICT_LOGS 条 */
+  /** 冲突日志按检测时间保留最近 MAX_CONFLICT_LOGS 条（仅当前工作区） */
   private trimConflictLog(): void {
     const stale = this.db
       .select({ id: conflictLog.id })
       .from(conflictLog)
+      .where(eq(conflictLog.ownerId, this.ownerId))
       .orderBy(desc(conflictLog.detectedAt), desc(conflictLog.id))
       .all()
       .slice(MAX_CONFLICT_LOGS);
@@ -167,7 +197,11 @@ export class SyncService {
 
   // ---------- 状态持久化 ----------
   private readState(key: string) {
-    return this.db.select().from(syncState).where(eq(syncState.key, key)).get();
+    return this.db
+      .select()
+      .from(syncState)
+      .where(and(eq(syncState.ownerId, this.ownerId), eq(syncState.key, key)))
+      .get();
   }
 
   private writeState(patch: {
@@ -181,10 +215,11 @@ export class SyncService {
       lastError: patch.lastError !== undefined ? patch.lastError : prev?.lastError ?? null,
     };
     this.db.insert(syncState).values({
+      ownerId: this.ownerId,
       key: SYNC_KEY, etag: merged.etag, lastSyncedAt: merged.lastSyncedAt,
       status: merged.status, lastError: merged.lastError,
     }).onConflictDoUpdate({
-      target: syncState.key,
+      target: [syncState.ownerId, syncState.key],
       set: {
         etag: merged.etag, lastSyncedAt: merged.lastSyncedAt,
         status: merged.status, lastError: merged.lastError,
@@ -194,9 +229,10 @@ export class SyncService {
 
   private writeCapabilities(probe: DavProbe): void {
     this.db.insert(syncState).values({
+      ownerId: this.ownerId,
       key: CAPABILITIES_KEY, capabilitiesJson: JSON.stringify(probe),
     }).onConflictDoUpdate({
-      target: syncState.key, set: { capabilitiesJson: JSON.stringify(probe) },
+      target: [syncState.ownerId, syncState.key], set: { capabilitiesJson: JSON.stringify(probe) },
     }).run();
   }
 
@@ -230,7 +266,11 @@ export class SyncService {
       let mergedSnapshot: SyncSnapshot;
       let totalConflicts = 0;
       let action: SyncOutcome['action'];
-      const hadPendingOps = this.db.select().from(opQueue).all().length > 0;
+      const hadPendingOps = this.db
+        .select()
+        .from(opQueue)
+        .where(eq(opQueue.ownerId, this.ownerId))
+        .all().length > 0;
 
       if (!remote) {
         // 远端不存在：以本地为准推送，并探测能力决定乐观锁
@@ -274,8 +314,8 @@ export class SyncService {
       }
 
       this.writeState({ status: 'ok', lastSyncedAt: Date.now(), etag: baseETag, lastError: null });
-      // 本地写即落库，队列充当"未同步标记"；同步成功后清空表示已提交
-      this.db.delete(opQueue).run();
+      // 本地写即落库，队列充当"未同步标记"；同步成功后清空当前工作区的队列
+      this.db.delete(opQueue).where(eq(opQueue.ownerId, this.ownerId)).run();
       this.backoffMs = MIN_INTERVAL_MS;
       // 后台自动同步可能合并了远端数据，通知前端按需刷新（前端调用 /sync/* 时由 onResponse 广播）
       this.onChange?.();
@@ -335,8 +375,16 @@ export class SyncService {
       etag: state?.etag ?? null,
       deviceId: this.hlc.deviceId,
       capabilities,
-      conflictCount: this.db.select().from(conflictLog).all().length,
-      pendingOps: this.db.select().from(opQueue).all().length,
+      conflictCount: this.db
+        .select()
+        .from(conflictLog)
+        .where(eq(conflictLog.ownerId, this.ownerId))
+        .all().length,
+      pendingOps: this.db
+        .select()
+        .from(opQueue)
+        .where(eq(opQueue.ownerId, this.ownerId))
+        .all().length,
     };
   }
 }

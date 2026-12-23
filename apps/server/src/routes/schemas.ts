@@ -172,3 +172,9 @@ export const recoveryCodeBody = {
   required: ['password'],
   properties: { password: shortText },
 };
+
+export const userPatchBody = {
+  type: 'object' as const,
+  required: ['disabled'],
+  properties: { disabled: { type: 'boolean' as const } },
+};

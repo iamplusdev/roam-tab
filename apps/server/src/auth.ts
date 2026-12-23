@@ -25,14 +25,17 @@ const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
  */
 export function createAccessGuard(opts: AccessGuardOptions) {
   const apiPrefix = `${opts.basePath}/api/`;
+  const iconsPrefix = `${opts.basePath}/api-icons/`;
   const allowAnyOrigin = opts.allowedOrigins.includes('*');
 
   return async function accessGuard(request: FastifyRequest, reply: FastifyReply): Promise<void> {
     const url = request.url.split('?')[0];
     const isApi = url.startsWith(apiPrefix) || url.startsWith('/api/');
-    if (!isApi || url.endsWith('/api/health')) return;
+    const isIcons = url.startsWith(iconsPrefix) || url.startsWith('/api-icons/');
+    if ((!isApi && !isIcons) || url.endsWith('/api/health')) return;
 
-    if (opts.token) {
+    // 设备令牌（<img> 请求无法带自定义头，因此只约束 /api/* 调用）
+    if (isApi && opts.token) {
       const supplied = readToken(request);
       if (!supplied || !safeEqual(supplied, opts.token)) {
         reply.header('WWW-Authenticate', 'Bearer realm="RoamTab"');
@@ -41,14 +44,14 @@ export function createAccessGuard(opts: AccessGuardOptions) {
       }
     }
 
-    // 账号会话校验：/api/auth/* 自身放行（登录/注册/重置入口），其余 API 需登录
+    // 账号会话校验：/api/auth/* 自身放行（登录/注册/重置入口），其余 API 与上传图标需登录
     const isAuthRoute = url.startsWith(`${apiPrefix}auth/`) || url.startsWith('/api/auth/');
-    if (!isAuthRoute && opts.accounts.authRequired() && !authenticateRequest(opts.accounts, request)) {
+    if ((isIcons || !isAuthRoute) && opts.accounts.authRequired() && !authenticateRequest(opts.accounts, request)) {
       void reply.code(401).send({ error: '请先登录', code: 'SESSION_REQUIRED' });
       return;
     }
 
-    if (!opts.strictOrigin || !WRITE_METHODS.has(request.method) || allowAnyOrigin) return;
+    if (!isApi || !opts.strictOrigin || !WRITE_METHODS.has(request.method) || allowAnyOrigin) return;
     const origin = header(request, 'origin');
     if (!origin) return; // 同源浏览器 GET / curl 之类不带 Origin
     if (isSameHost(origin, request) || opts.allowedOrigins.some((o) => o.toLowerCase() === origin.toLowerCase())) return;

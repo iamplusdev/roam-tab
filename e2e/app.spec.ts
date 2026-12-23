@@ -234,4 +234,41 @@ test.describe('RoamTab 核心链路', () => {
     await page.locator('button[aria-label="关闭设置"]').click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
+
+  test('浏览器书签导入：解析书签 HTML 并按根级图标追加', async ({ page, request }) => {
+    const html = `<!DOCTYPE NETSCAPE-Bookmark-file-1>
+<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">
+<TITLE>Bookmarks</TITLE>
+<H1>Bookmarks</H1>
+<DL><p>
+  <DT><H3 ADD_DATE="1">工作</H3>
+  <DL><p>
+    <DT><A HREF="https://bookmark-a.example.com/" ADD_DATE="1">书签 A</A>
+    <DT><A HREF="https://bookmark-b.example.com/path?q=1">书签 B &amp; 标题</A>
+  </DL><p>
+  <DT><A HREF="javascript:alert(1)">危险脚本</A>
+  <DT><A HREF="https://bookmark-a.example.com/" ADD_DATE="2">重复的书签 A</A>
+</DL><p>`;
+    await page.goto('/');
+    await page.locator('[data-side-rail] button[aria-label="关于 RoamTab"]').click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page
+      .getByRole('navigation', { name: '设置分区' })
+      .getByRole('button', { name: '备份与恢复' })
+      .click();
+
+    const fileInput = page.locator('input[type="file"][accept="text/html,.html,.htm"]');
+    await fileInput.setInputFiles({ name: 'bookmarks.html', mimeType: 'text/html', buffer: Buffer.from(html) });
+    await expect(page.getByText('书签导入完成：新增 2 个图标，跳过 0 个')).toBeVisible();
+
+    const res = await request.get('/api/nodes');
+    const nodes = (await res.json()) as Array<{ name: string; url?: string; type: string; parent_id?: string }>;
+    const imported = nodes.filter((n) => n.name === '书签 A' || n.name === '书签 B & 标题');
+    expect(imported.map((n) => n.url).sort()).toEqual([
+      'https://bookmark-a.example.com/',
+      'https://bookmark-b.example.com/path?q=1',
+    ]);
+    expect(nodes.some((n) => n.url?.startsWith('javascript:'))).toBe(false);
+    expect(nodes.filter((n) => n.url === 'https://bookmark-a.example.com/')).toHaveLength(1);
+  });
 });

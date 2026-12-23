@@ -30,7 +30,7 @@ import type {
   SettingsPatch,
   WallpaperPreset,
 } from '@roamtab/shared';
-import { DEFAULT_SETTINGS } from '@roamtab/shared';
+import { DEFAULT_SETTINGS, parseBookmarkHtml } from '@roamtab/shared';
 import { useAppStore } from '../store/useAppStore';
 import { api } from '../lib/api';
 import { WALLPAPER_PRESETS } from './Backdrop';
@@ -426,6 +426,8 @@ export function SettingsDialog({ open, onClose, initialSection }: Props) {
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const bookmarkInputRef = useRef<HTMLInputElement>(null);
+  const [importingBookmarks, setImportingBookmarks] = useState(false);
   const [backups, setBackups] = useState<BackupSummary[]>([]);
   const [creatingBackup, setCreatingBackup] = useState(false);
   const [confirmRestoreId, setConfirmRestoreId] = useState<string | null>(null);
@@ -644,6 +646,51 @@ export function SettingsDialog({ open, onClose, initialSection }: Props) {
     } finally {
       setImporting(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  /** 从浏览器导出的书签 HTML 批量导入为图标：生成合并式导入包，复用现有导入接口 */
+  const onPickBookmarksFile = async (file: File | undefined) => {
+    if (!file) return;
+    setImportingBookmarks(true);
+    setBackupNotice(null);
+    try {
+      const html = await file.text();
+      const bookmarks = parseBookmarkHtml(html);
+      if (bookmarks.length === 0) {
+        setBackupNotice('未在文件中找到可导入的网页书签（支持 Chrome / Edge / Firefox 导出的 HTML 文件）');
+        return;
+      }
+      const now = Date.now();
+      const bundle: ExportBundle = {
+        schemaVersion: 1,
+        exportedAt: now,
+        nodes: bookmarks.map((b) => ({
+          id: crypto.randomUUID(),
+          type: 'link',
+          parentId: null,
+          orderIndex: 0,
+          name: b.title,
+          url: b.url,
+          iconType: 'favicon',
+          hlc: { p: 0, c: 0, id: '' },
+          createdAt: now,
+          deleted: false,
+        })),
+        settings,
+      };
+      const result = await importBundle(bundle);
+      if (result) {
+        setBackupNotice(`书签导入完成：新增 ${result.imported} 个图标，跳过 ${result.skipped} 个`);
+        syncWebdavForm();
+      } else {
+        setBackupNotice('书签导入失败，请查看页面顶部的错误提示');
+      }
+    } catch (err) {
+      setBackupNotice(`书签导入失败：${errMsg(err, '文件无法读取')}`);
+    } finally {
+      setImportingBookmarks(false);
+      if (bookmarkInputRef.current) bookmarkInputRef.current.value = '';
     }
   };
 
@@ -1627,6 +1674,29 @@ export function SettingsDialog({ open, onClose, initialSection }: Props) {
                     onChange={(e) => void onPickImportFile(e.target.files?.[0])}
                   />
                   {backupNotice && <span className="text-xs text-slate-500">{backupNotice}</span>}
+                </div>
+              </Card>
+
+              <Card title="从浏览器导入书签">
+                <p className="text-xs leading-relaxed text-slate-500">
+                  支持 Chrome / Edge / Firefox 导出的 HTML 书签文件（书签管理器 → 导出书签）。导入后按根级图标追加，使用站点 favicon 显示，自动忽略非 http(s) 链接与文件内重复地址，单次最多 2000 条。
+                </p>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => bookmarkInputRef.current?.click()}
+                    disabled={importingBookmarks}
+                    className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+                  >
+                    <Upload size={14} /> {importingBookmarks ? '解析导入中…' : '选择书签 HTML 文件'}
+                  </button>
+                  <input
+                    ref={bookmarkInputRef}
+                    type="file"
+                    accept="text/html,.html,.htm"
+                    className="hidden"
+                    onChange={(e) => void onPickBookmarksFile(e.target.files?.[0])}
+                  />
                 </div>
               </Card>
 

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as fc from 'fast-check';
-import type { HLC, Node, Tombstone, FolderOrder, SyncSnapshot } from './index';
+import type { HLC, Node, Tombstone, FolderOrder, SyncSnapshot, ConflictLog } from './index';
 import { cmpHlc } from './index';
 import { mergeRecords, mergeOrders, applyTombstones, repairTree, mergeSnapshot } from './merge-engine';
 
@@ -49,14 +49,14 @@ describe('mergeRecords', () => {
   });
 
   it('HLC 相等时不产生冲突日志（视为同一事件）', () => {
-    const conflicts: ReturnType<typeof mergeRecords> extends never ? never : any[] = [];
+    const conflicts: ConflictLog[] = [];
     const h = hlc(5);
     mergeRecords([node('n1', h, { name: 'a' })], [node('n1', h, { name: 'a' })], conflicts);
     expect(conflicts).toHaveLength(0);
   });
 
   it('两端同时改同一节点不同字段 → 记录冲突', () => {
-    const conflicts: any[] = [];
+    const conflicts: ConflictLog[] = [];
     const a = node('n1', hlc(1, 0, 'a'), { name: 'A' });
     const b = node('n1', hlc(1, 0, 'b'), { url: 'https://B' });
     mergeRecords([a], [b], conflicts);

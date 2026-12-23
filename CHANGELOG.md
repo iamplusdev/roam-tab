@@ -2,6 +2,29 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.3.0] - 2026-12-23
+
+### 新增
+
+- **按账号数据隔离**：图标、分组与设置、上传图标、备份快照、冲突日志、待同步队列与 WebDAV 配置均按 `owner_id` 独立存储（迁移 `0009_owner_scope`，旧数据归属 `local` 并在首个账号注册时整体认领）；每个账号拥有独立 WebDAV 密码分键与自动同步实例。无账号模式行为不变。
+- **管理员账号管理**：首个注册账号为管理员，可在账号中心查看所有账号及图标数、新建成员账号（一次性返回恢复码）、禁用/启用成员（立即下线并禁止登录）、重置成员恢复码、删除成员及其全部数据；不能禁用/删除当前登录账号，且始终保留至少一个可用管理员。新增 `/api/auth/users*` 接口。
+- **浏览器书签导入**：设置 → 备份与恢复中选择浏览器导出的书签 HTML，解析嵌套文件夹、仅导入 http(s)、按 URL 去重、单次最多 2000 条；解析器 `parseBookmarkHtml` 位于 `@roamtab/shared`。
+- **首次使用引导**：首屏非模态引导卡片（新建图标 / 导入书签 / 自定义外观 / 暂不需要），关闭状态本地记忆，极简模式下不显示。
+- **发布链路**：推送 `v*` 标签触发 `.github/workflows/release.yml`，构建 `linux/amd64` + `linux/arm64` 镜像推送 GHCR 并创建 GitHub Release；`Dockerfile` 与 `docker-compose.yml` 内置 `/api/health` 健康检查；README 增加已发布镜像、升级与回滚文档。
+- **工程闭环**：服务端接入 Vitest + v8 覆盖率（50 项单测：账号、同步、WebDAV 客户端、图标存储/抓取、凭据加密、HLC，阈值行/语句 90%、函数 90%、分支 80%）；根目录 ESLint 9 flat config（TypeScript + React Hooks，`pnpm lint`）；Dependabot 配置（npm / GitHub Actions / Docker）；CI 增加 lint 与覆盖率产物上传。
+
+### 修复
+
+- WebDAV 客户端 PUT 时鉴权头被请求 `init.headers` 覆盖，带账号密码的 WebDAV 写入可能返回 401；现合并保留 `Authorization` 与 `If-Match`。
+- 按网址抓取图标时，相对图标地址改为基于重定向后的最终页面地址解析（此前基于初始地址，重定向站点会抓取失败）。
+- 旧版 WebDAV 明文密码迁移在已有加密记录时未清除 `sync_state` 遗留明文行，现始终清理。
+- Service Worker（`sw.js`）中冗余的 `try/catch` 已清理。
+
+### 变更
+
+- `/api-icons/*` 要求登录会话并按账号归属校验，响应缓存头由 `immutable` 改为 `Cache-Control: private`。
+- 版本号统一升至 `0.3.0`。
+
 ## [0.2.0] - 2026-12-23
 
 ### 新增

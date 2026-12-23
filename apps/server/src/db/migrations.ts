@@ -199,4 +199,91 @@ CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_auth_sessions_expiry ON auth_sessions(expires_at);
 `,
   },
+  {
+    // 按账号隔离数据：所有工作区表增加 owner_id，旧数据归属本地工作区 'local'
+    // 首个账号注册时整体认领（见 AccountService.claimLocalWorkspace）
+    version: '0009_owner_scope',
+    sql: `
+ALTER TABLE auth_users ADD COLUMN role TEXT NOT NULL DEFAULT 'user';
+ALTER TABLE auth_users ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0;
+
+ALTER TABLE nodes ADD COLUMN owner_id TEXT NOT NULL DEFAULT 'local';
+ALTER TABLE conflict_log ADD COLUMN owner_id TEXT NOT NULL DEFAULT 'local';
+ALTER TABLE op_queue ADD COLUMN owner_id TEXT NOT NULL DEFAULT 'local';
+ALTER TABLE backups ADD COLUMN owner_id TEXT NOT NULL DEFAULT 'local';
+CREATE INDEX IF NOT EXISTS idx_nodes_owner ON nodes(owner_id);
+CREATE INDEX IF NOT EXISTS idx_conflict_log_owner ON conflict_log(owner_id);
+CREATE INDEX IF NOT EXISTS idx_op_queue_owner ON op_queue(owner_id);
+CREATE INDEX IF NOT EXISTS idx_backups_owner ON backups(owner_id);
+
+CREATE TABLE settings_v2 (
+  owner_id TEXT NOT NULL,
+  key TEXT NOT NULL,
+  value_json TEXT NOT NULL,
+  PRIMARY KEY (owner_id, key)
+);
+INSERT INTO settings_v2 (owner_id, key, value_json) SELECT 'local', key, value_json FROM settings;
+DROP TABLE settings;
+ALTER TABLE settings_v2 RENAME TO settings;
+
+CREATE TABLE sync_state_v2 (
+  owner_id TEXT NOT NULL,
+  key TEXT NOT NULL,
+  etag TEXT,
+  last_synced_at INTEGER,
+  status TEXT,
+  last_error TEXT,
+  capabilities_json TEXT,
+  device_id TEXT,
+  PRIMARY KEY (owner_id, key)
+);
+INSERT INTO sync_state_v2 (owner_id, key, etag, last_synced_at, status, last_error, capabilities_json, device_id)
+  SELECT 'local', key, etag, last_synced_at, status, last_error, capabilities_json, device_id FROM sync_state;
+DROP TABLE sync_state;
+ALTER TABLE sync_state_v2 RENAME TO sync_state;
+
+CREATE TABLE tombstones_v2 (
+  owner_id TEXT NOT NULL,
+  node_id TEXT NOT NULL,
+  hlc_p INTEGER NOT NULL,
+  hlc_c INTEGER NOT NULL,
+  hlc_id TEXT NOT NULL,
+  deleted_at INTEGER NOT NULL,
+  PRIMARY KEY (owner_id, node_id)
+);
+INSERT INTO tombstones_v2 (owner_id, node_id, hlc_p, hlc_c, hlc_id, deleted_at)
+  SELECT 'local', node_id, hlc_p, hlc_c, hlc_id, deleted_at FROM tombstones;
+DROP TABLE tombstones;
+ALTER TABLE tombstones_v2 RENAME TO tombstones;
+
+CREATE TABLE folder_orders_v2 (
+  owner_id TEXT NOT NULL,
+  folder_id TEXT NOT NULL,
+  ids_json TEXT NOT NULL,
+  hlc_p INTEGER NOT NULL,
+  hlc_c INTEGER NOT NULL,
+  hlc_id TEXT NOT NULL,
+  PRIMARY KEY (owner_id, folder_id)
+);
+INSERT INTO folder_orders_v2 (owner_id, folder_id, ids_json, hlc_p, hlc_c, hlc_id)
+  SELECT 'local', folder_id, ids_json, hlc_p, hlc_c, hlc_id FROM folder_orders;
+DROP TABLE folder_orders;
+ALTER TABLE folder_orders_v2 RENAME TO folder_orders;
+
+CREATE TABLE icon_files_v2 (
+  owner_id TEXT NOT NULL,
+  ref TEXT NOT NULL,
+  filename TEXT NOT NULL,
+  hash TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (owner_id, ref)
+);
+INSERT INTO icon_files_v2 (owner_id, ref, filename, hash, mime, size, created_at)
+  SELECT 'local', ref, filename, hash, mime, size, created_at FROM icon_files;
+DROP TABLE icon_files;
+ALTER TABLE icon_files_v2 RENAME TO icon_files;
+`,
+  },
 ];

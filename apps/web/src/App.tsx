@@ -10,6 +10,7 @@ import { Quote } from './components/Quote';
 import { NetworkBadge } from './components/NetworkBadge';
 import { TokenDialog } from './components/TokenDialog';
 import { AccountDialog, type AccountMode } from './components/AccountDialog';
+import { OnboardingCard } from './components/OnboardingCard';
 import { SESSION_REQUIRED_EVENT } from './lib/api';
 import { useNetworkMonitor } from './lib/network-env';
 import { subscribeRealtime } from './lib/realtime';
@@ -180,6 +181,8 @@ export default function App() {
             <SearchBar />
           </div>
         )}
+
+        {!settings.minimal && <OnboardingCard />}
 
         {/* 离线提示：服务不可达时展示本地快照，说明只读状态并提供重试 */}
         {offline && (

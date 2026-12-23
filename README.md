@@ -2,7 +2,7 @@
 
 Docker 部署的自托管起始页：聚合搜索、图标管理、文件夹拖拽、Docker 容器扫描、WebDAV 多端同步。
 
-> 当前进度：**阶段 1–5 功能完成**，并补齐网络策略统一、可选 API 令牌与凭据加密、CI / Playwright E2E 工程闭环。
+> 当前进度：**v0.3.0** —— 阶段 1–5 功能完成，并补齐本地账号与按账号数据隔离、管理员账号管理、浏览器书签导入、首次使用引导、多架构镜像发布与健康检查，以及 ESLint / 服务端单测覆盖率 / Dependabot 工程闭环。
 
 ## 键盘操作与可访问性
 
@@ -14,6 +14,11 @@ Docker 部署的自托管起始页：聚合搜索、图标管理、文件夹拖�
 - 新增图标支持三种图标来源：按地址抓取（站点 favicon / apple-touch-icon / og:image）、上传本地图片、填写图标链接（favicon URL），另可用内置 / 首字母图标；抓取按钮在填写地址后可用，成功后自动保存为本地图标
 
 
+## 首次引导与浏览器书签导入
+
+- **首次引导卡片**：新用户首屏显示非模态引导卡片，提供「新建图标」「导入浏览器书签」「自定义外观」「暂不需要」快捷入口（极简模式下不显示）；关闭状态记录在 `localStorage`（`roamtab:onboarding-dismissed`）。
+- **浏览器书签导入**：在「设置 → 备份与恢复 → 从浏览器导入书签」选择浏览器导出的书签 HTML 文件（Chrome / Edge / Firefox / Safari 均支持），在浏览器内解析嵌套文件夹中的全部链接后导入；仅导入 `http(s)` 地址、按 URL 去重、缺标题回退为地址、单次最多 2000 条，解析逻辑在 `@roamtab/shared` 的 `parseBookmarkHtml`（含 5 项单测），导入走与备份相同的 `POST /api/import` 并按当前账号归属。
+
 ## 已实现的 WebDAV 同步（阶段 4）
 
 - 合并正确性：HLC 记录级 LWW（整条覆盖）+ FolderOrder 结构整组采用 + 永久墓碑防复活 + 合并后一致性修复（孤儿挂根、环断开、orderIndex 规整）
@@ -23,7 +28,7 @@ Docker 部署的自托管起始页：聚合搜索、图标管理、文件夹拖�
 - 离线队列：节点变更写 `op_queue`（存操作），同步成功后清空；online 事件、定时轮询（30s，失败指数退避至 5min）自动触发
 - 凭据安全：WebDAV 密码以 AES-256-GCM 加密存于 `app_secrets`（密钥为 `<DB_PATH>.key` 或 `ROAMTAB_SECRET_KEY`），旧版 `sync_state.etag` 明文在启动时自动迁移并抹除；API、导出与同步快照均不含明文
 - 冲突日志保留最近 200 条；墓碑常态永久保留，仅数量超过 10000 时清理 180 天前的最旧项
-- 合并引擎与地址策略均为纯函数，33 个单测/属性测试覆盖收敛性、墓碑不复活、环修复、四范围优先级、可达性选择与设置兼容迁移
+- 合并引擎与地址策略均为纯函数：`@roamtab/shared` 38 项单测/属性测试覆盖收敛性、墓碑不复活、环修复、四范围优先级、可达性选择、设置兼容迁移与书签解析
 
 ## 已实现的容器扫描（阶段 3）
 
@@ -95,14 +100,15 @@ corepack pnpm dev
 ## 类型检查、测试与构建
 
 ```bash
+corepack pnpm lint             # ESLint 9 flat config（TypeScript + React Hooks）
 corepack pnpm typecheck        # 三端 tsc --noEmit
-corepack pnpm test             # shared 单测 + 属性测试（33 项）
+corepack pnpm test             # shared 38 项单测/属性测试 + server 50 项单测（v8 覆盖率阈值：行/语句 90%、函数 90%、分支 80%）
 corepack pnpm build            # shared / server / web
-corepack pnpm test:e2e         # Playwright E2E（系统 Chrome，独立 DB 与 3100 端口）
-corepack pnpm verify           # 以上四步一次跑完
+corepack pnpm test:e2e         # Playwright E2E（系统 Chrome，独立 DB 与 3100/3101 端口）
+corepack pnpm verify           # 以上步骤一次跑完
 ```
 
-合并引擎的属性测试（fast-check）会随机生成操作序列，验证任意顺序下多端收敛、墓碑不复活、修复后树无环——这是同步正确性的主要保障，改动合并逻辑后务必运行。GitHub Actions（`.github/workflows/ci.yml`）在 push / PR 时执行同样四步；E2E 共 18 项，分两个套件——主套件 13 项覆盖首屏、初始图标 seed、按地址抓取图标、API 边界、凭据脱敏、单/多地址右键菜单、畸形请求拒绝、按需加载、上传图标、PWA 离线快照、状态推送、搜索与设置中心；账号套件 5 项（`e2e/accounts.spec.ts`，独立 3101 端口与账号测试库）覆盖注册/登录、恢复码重置密码、改密与重新生成恢复码、会话守卫与管理边界。使用 `.workbuddy/tmp/e2e/` 下的独立数据库，不影响本地预览数据。
+合并引擎的属性测试（fast-check）会随机生成操作序列，验证任意顺序下多端收敛、墓碑不复活、修复后树无环——这是同步正确性的主要保障，改动合并逻辑后务必运行。服务端单测（`apps/server/test/`，Vitest）覆盖账号服务（注册认领、管理员边界、禁用/删除、恢复码、限流）、WebDAV 客户端与同步主流程（412 重试、降级、owner 隔离、自动同步退避）、图标存储与抓取（SSRF 拒绝、重定向、候选优先级）、凭据加密与 HLC。GitHub Actions（`.github/workflows/ci.yml`）在 push / PR 时执行 lint → typecheck → test → build → E2E，并上传服务端覆盖率报告；`.github/dependabot.yml` 每周检查 npm 与 Docker 依赖、每月检查 GitHub Actions。E2E 共 20 项，分两个套件——主套件 14 项覆盖首屏、初始图标 seed、按地址抓取图标、API 边界、凭据脱敏、单/多地址右键菜单、畸形请求拒绝、按需加载、上传图标、PWA 离线快照、状态推送、搜索与设置中心、浏览器书签导入；账号套件 6 项（`e2e/accounts.spec.ts`，独立 3101 端口、每次重建的账号测试库）覆盖注册/登录、恢复码重置密码、改密与重新生成恢复码、会话守卫、账号数据隔离与管理员账号管理、前端弹窗流程。使用 `.workbuddy/tmp/e2e/` 下的独立数据库，不影响本地预览数据。
 
 ## 数据库迁移
 
@@ -160,6 +166,24 @@ docker compose start roamtab
 - 拉取 `node:22-slim` 慢或超时：先用镜像源拉取再打成同名标签，例如 `docker pull docker.1panel.live/library/node:22-slim && docker tag docker.1panel.live/library/node:22-slim node:22-slim`
 - `apt-get` 默认使用阿里云 Debian 镜像源；海外环境可用 `--build-arg APT_MIRROR=deb.debian.org` 覆盖（`docker compose build --build-arg APT_MIRROR=deb.debian.org`）
 - WSL 内 Docker daemon 若配置了不可达的 `HTTP_PROXY`，daemon 拉镜像会超时；请改用可用的代理地址或移除该代理配置（`/etc/systemd/system/docker.service.d/`）
+
+### 已发布镜像与升级
+
+推送 `v*` 标签会触发 `.github/workflows/release.yml`：构建 `linux/amd64` 与 `linux/arm64` 双架构镜像并推送到 GHCR（`ghcr.io/<owner>/roam-tab`），同时创建 GitHub Release。Compose 内置健康检查（`/api/health`，30 秒间隔），`docker compose ps` 会显示 `healthy` / `unhealthy`。
+
+```bash
+# 用发布镜像运行（不本地构建）
+export ROAMTAB_IMAGE=ghcr.io/iamplusdev/roam-tab:v0.3.0
+docker compose pull roamtab
+docker compose up -d --no-build
+```
+
+升级步骤（数据库迁移在服务启动时自动执行，版本记录在 `schema_migrations`）：
+
+1. 先备份数据（数据库、`<DB_PATH>.key` 与 `data/icons/`，见上方备份命令）；
+2. 把 `ROAMTAB_IMAGE` 改为新版本并 `docker compose pull roamtab`，或 `docker compose up -d --build` 本地重建；
+3. `docker compose up -d` 后用 `docker compose ps` 确认 `healthy`，并检查 `/api/health` 与页面数据；
+4. 回滚：迁移只向前执行，若新版本已执行了不兼容迁移，请停容器后用升级前备份恢复整个数据目录，再把镜像换回旧版本；仅回退镜像而保留新库可能导致启动失败。
 
 ## 反向代理部署
 
@@ -230,17 +254,19 @@ location /roamtab/ {
 
 ### 本地账号（可选）
 
-账号数据全部保存在本地 SQLite，无邮件服务、无云端依赖，保护的是**整个共享工作区**（所有账号共用同一份图标与设置，不做按用户数据隔离）：
+账号数据全部保存在本地 SQLite，无邮件服务、无云端依赖。**每个账号拥有相互隔离的独立工作区**（图标、分组设置、上传图标、备份快照、WebDAV 配置与同步状态均按账号隔离，互相不可见）；首个注册的账号为**管理员**，并自动继承无账号时期的本地数据，之后注册/创建的账号各自获得一份初始热门图标：
 
 | 环境变量 | 默认 | 说明 |
 | :-- | :-- | :-- |
 | `ROAMTAB_ACCOUNTS` | `auto` | `auto`：无账号时开放访问，注册首个账号后自动要求登录；`1`：始终要求登录；`0`：关闭账号体系 |
-| `ROAMTAB_ALLOW_REGISTRATION` | `auto` | `auto`：仅允许创建首个账号；`1`：允许注册多个账号；`0`：禁止注册 |
+| `ROAMTAB_ALLOW_REGISTRATION` | `auto` | `auto`：仅允许创建首个账号；`1`：允许任何人注册多个账号；`0`：禁止自助注册 |
 
+- **管理员**：在账号中心可查看所有账号及其图标数量、新建成员账号（生成一次性恢复码）、禁用/启用成员（禁用后立即下线且不可登录）、为成员重置恢复码、删除成员及其全部数据；不能禁用或删除当前登录账号，且始终保留至少一个可用管理员。
 - **密码**：`scrypt` 加盐哈希（16B 盐 / 64B 派生），不存明文；会话令牌仅以 SHA-256 哈希落库，浏览器侧使用 `HttpOnly; SameSite=Lax` Cookie（也支持 Bearer 令牌供 API 调用）。
 - **忘记密码**：注册时一次性下发**恢复码**（服务端仅存哈希，不提供邮件找回），在「重置密码」页用「用户名 + 恢复码 + 新密码」自助重置，重置后所有设备会话失效；已登录可在账号中心修改密码或重新生成恢复码。
 - **防爆破**：登录 / 注册 / 重置按客户端 IP 限流（60 秒内最多 12 次）。
 - 可选叠加 `ROAMTAB_API_TOKEN`（设备令牌）使用；两者同时开启时须先通过设备令牌校验，再完成账号登录。
+- **升级兼容**：迁移 `0009_owner_scope` 为所有工作区表增加 `owner_id`，旧数据归属本地工作区 `local`，首个账号注册时整体认领（含 WebDAV 密码迁移），升级不丢数据；无账号模式仍使用 `local` 工作区，行为不变。
 
 ## API 概览
 
@@ -260,7 +286,7 @@ location /roamtab/ {
 | GET | `/api/sync/conflicts` | 冲突日志 |
 | POST | `/api/icons` | 上传图标（base64，≤512KB，按内容哈希去重） |
 | POST | `/api/icons/fetch` | 按网址抓取图标（解析 favicon / apple-touch-icon / og:image，仅 http(s)） |
-| GET | `/api-icons/:ref` | 读取上传 / 抓取图标（`immutable` 缓存） |
+| GET | `/api-icons/:ref` | 读取上传 / 抓取图标（按账号校验归属，`Cache-Control: private`） |
 | GET | `/api/events` | SSE 变更推送（写操作 / 后台同步完成后按需刷新） |
 | GET | `/api/health` | 健康检查 |
 | GET | `/api/auth/state` | 账号状态（是否启用/需登录/可注册/当前用户） |
@@ -268,6 +294,9 @@ location /roamtab/ {
 | GET | `/api/auth/me` | 当前登录用户 |
 | POST | `/api/auth/reset-password` | 用户名 + 恢复码重置密码（吊销全部会话） |
 | POST | `/api/auth/change-password` · `/api/auth/recovery-code` | 已登录修改密码／重新生成恢复码 |
+| GET / POST | `/api/auth/users` | 管理员：查看账号列表／新建成员账号（一次性返回恢复码） |
+| PATCH / DELETE | `/api/auth/users/:id` | 管理员：禁用或启用成员／删除成员及其全部数据 |
+| POST | `/api/auth/users/:id/recovery-code` | 管理员：为成员重置恢复码 |
 
 ## 文档
 

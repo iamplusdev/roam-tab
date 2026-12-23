@@ -62,7 +62,8 @@ export class WebDavClient {
         ...(authHeader(this.creds) ? { Authorization: authHeader(this.creds)! } : {}),
         ...(init.headers as Record<string, string> | undefined),
       };
-      return await fetch(this.target, { method, headers, signal: controller.signal, ...init });
+      // init 在 headers 之前展开，确保带上鉴权头与 If-Match 合并后不被覆盖
+      return await fetch(this.target, { ...init, method, headers, signal: controller.signal });
     } finally {
       clearTimeout(timer);
     }

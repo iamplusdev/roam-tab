@@ -91,7 +91,14 @@ export interface AccountInfo {
   id: string;
   username: string;
   displayName: string;
+  role: 'admin' | 'user';
   createdAt: number;
+}
+
+export interface AdminUser extends AccountInfo {
+  disabled: boolean;
+  updatedAt: number;
+  nodeCount: number;
 }
 
 export interface AuthState {
@@ -186,6 +193,24 @@ export const authApi = {
       method: 'POST',
       body: JSON.stringify(input),
     }),
+  // ---- 管理员：账号管理 ----
+  listUsers: () => rawRequest<{ users: AdminUser[] }>('/auth/users'),
+  createUser: (input: { username: string; password: string; displayName?: string }) =>
+    rawRequest<{ user: AccountInfo; recoveryCode: string }>('/auth/users', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  setUserDisabled: (id: string, disabled: boolean) =>
+    rawRequest<{ ok: boolean }>(`/auth/users/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ disabled }),
+    }),
+  resetUserRecoveryCode: (id: string) =>
+    rawRequest<{ recoveryCode: string }>(`/auth/users/${encodeURIComponent(id)}/recovery-code`, {
+      method: 'POST',
+    }),
+  deleteUser: (id: string) =>
+    rawRequest<{ ok: boolean }>(`/auth/users/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 };
 
 export const api = {

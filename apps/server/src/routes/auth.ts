@@ -1,8 +1,9 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { AccountService, AccountUser } from '../services/account-service.js';
 import { HttpError } from '../http-error.js';
+import { LOCAL_OWNER } from '../owner.js';
 import {
-  registerBody, loginBody, resetPasswordBody, changePasswordBody, recoveryCodeBody,
+  registerBody, loginBody, resetPasswordBody, changePasswordBody, recoveryCodeBody, userPatchBody,
 } from './schemas.js';
 
 export const SESSION_COOKIE = 'roamtab_session';
@@ -49,6 +50,27 @@ export function authenticateRequest(accounts: AccountService, request: FastifyRe
     if (user) return user;
   }
   return null;
+}
+
+export interface OwnerScope {
+  ownerId: string;
+  user: AccountUser | null;
+}
+
+/**
+ * 解析请求所属工作区：已登录账号用账号 id；未登录 / 无账号模式使用本地工作区 'local'。
+ * 账号模式下未登录的 API 请求已由 accessGuard 拒绝，这里只负责身份到工作区的映射。
+ */
+export function ownerOf(accounts: AccountService, request: FastifyRequest): OwnerScope {
+  const user = authenticateRequest(accounts, request);
+  return { ownerId: user?.id ?? LOCAL_OWNER, user };
+}
+
+function requireAdmin(accounts: AccountService, request: FastifyRequest): AccountUser {
+  const user = authenticateRequest(accounts, request);
+  if (!user) throw new HttpError(401, '请先登录');
+  if (user.role !== 'admin') throw new HttpError(403, '需要管理员权限');
+  return user;
 }
 
 function isSecure(request: FastifyRequest): boolean {
@@ -138,5 +160,39 @@ export function registerAuthRoutes(
     const user = authenticateRequest(accounts, request);
     if (!user) throw new HttpError(401, '请先登录');
     return accounts.regenerateRecoveryCode(user.id, (request.body ?? {}) as Record<string, unknown>);
+  });
+
+  // ---------- 管理员：账号管理 ----------
+  app.get(`${prefix}/users`, async (request) => {
+    const admin = requireAdmin(accounts, request);
+    return { users: accounts.listUsers(admin.id) };
+  });
+
+  app.post(`${prefix}/users`, { schema: { body: registerBody } }, async (request, reply) => {
+    const admin = requireAdmin(accounts, request);
+    const result = accounts.adminCreateUser(admin.id, (request.body ?? {}) as Record<string, unknown>);
+    reply.code(201);
+    return result;
+  });
+
+  app.patch(`${prefix}/users/:id`, { schema: { body: userPatchBody } }, async (request) => {
+    const admin = requireAdmin(accounts, request);
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as { disabled?: unknown };
+    accounts.setUserDisabled(admin.id, id, Boolean(body.disabled));
+    return { ok: true };
+  });
+
+  app.post(`${prefix}/users/:id/recovery-code`, async (request) => {
+    const admin = requireAdmin(accounts, request);
+    const { id } = request.params as { id: string };
+    return accounts.adminResetRecoveryCode(admin.id, id);
+  });
+
+  app.delete(`${prefix}/users/:id`, async (request) => {
+    const admin = requireAdmin(accounts, request);
+    const { id } = request.params as { id: string };
+    accounts.deleteUser(admin.id, id);
+    return { ok: true };
   });
 }

@@ -57,11 +57,12 @@ export class SecretStore {
 
 /** 把旧版 sync_state.etag 里的明文密码迁入加密表，并抹掉原行（幂等） */
 export function migrateLegacyWebDavPassword(sqlite: Database, secrets: SecretStore): void {
-  if (secrets.get('webdav_password')) return;
   const legacy = sqlite
     .prepare("SELECT etag FROM sync_state WHERE key = 'webdav_password'")
     .get() as { etag: string | null } | undefined;
-  if (legacy?.etag) secrets.set('webdav_password', legacy.etag);
+  if (!legacy) return;
+  // 已有加密记录时以现有记录为准，但仍清掉遗留的明文行
+  if (legacy.etag && !secrets.get('webdav_password')) secrets.set('webdav_password', legacy.etag);
   sqlite.prepare("DELETE FROM sync_state WHERE key = 'webdav_password'").run();
 }
 

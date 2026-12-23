@@ -25,11 +25,23 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Lint (ESLint)
+        run: pnpm lint
+
       - name: Typecheck (web / server / shared)
         run: pnpm typecheck
 
-      - name: Unit & property tests
+      - name: Unit & property tests（shared 单测 + server 单测与覆盖率）
         run: pnpm test
+
+      - name: Upload server coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-coverage
+          path: apps/server/coverage/
+          retention-days: 7
+          if-no-files-found: ignore
 
       - name: Build (shared / server / web)
         run: pnpm build

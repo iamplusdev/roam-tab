@@ -10,6 +10,18 @@ mkdirSync('./.workbuddy/tmp/e2e', { recursive: true });
 
 const browser = { ...devices['Desktop Chrome'], channel: 'chrome', headless: true };
 
+/** 账号套件每次从干净数据库开始，保证「首个注册账号即管理员」等断言可重复 */
+function accountsServerCommand(): string {
+  const reset = [
+    ACCOUNTS_DB_PATH,
+    `${ACCOUNTS_DB_PATH}-wal`,
+    `${ACCOUNTS_DB_PATH}-shm`,
+    `${ACCOUNTS_DB_PATH}.key`,
+  ];
+  const list = reset.map((f) => `'${f}'`).join(',');
+  return `node -e "const fs=require('fs');for(const f of [${list}])try{fs.rmSync(f)}catch{}" && node apps/server/dist/index.js`;
+}
+
 export default defineConfig({
   testDir: './e2e',
   timeout: 30_000,
@@ -42,7 +54,7 @@ export default defineConfig({
     },
     {
       // 账号套件使用独立库与强制登录模式，避免影响主套件的无账号开箱即用断言
-      command: 'node apps/server/dist/index.js',
+      command: accountsServerCommand(),
       env: {
         NODE_ENV: 'production',
         DB_PATH: ACCOUNTS_DB_PATH,

@@ -2,6 +2,8 @@ import { test, expect } from '@playwright/test';
 
 const PASSWORD = 'RoamTab-E2E-2026!';
 const NEW_PASSWORD = 'RoamTab-New-2026!';
+/** 首个注册的账号（管理员），供后续账号管理用例复用 */
+let adminUsername = '';
 
 function uniqueName(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
@@ -30,6 +32,7 @@ test.describe('RoamTab 本地账号体系', () => {
     expect((await denied.json()).code).toBe('SESSION_REQUIRED');
 
     const reg = await register(request, uniqueName('first'));
+    adminUsername = reg.user.username;
     expect(reg.recoveryCode).toBeTruthy();
     expect(reg.token).toBeTruthy();
     expect(reg.user.username).toMatch(/^first_/);
@@ -126,6 +129,94 @@ test.describe('RoamTab 本地账号体系', () => {
     expect((await request.post('/api/auth/login', {
       data: { username: name, password: 'RoamTab-Third-2026!' },
     })).ok()).toBeTruthy();
+  });
+
+  test('账号数据隔离：新账号看不到他人图标，管理员可管理账号', async ({ request }) => {
+    test.skip(!adminUsername, '需要先由前一个用例创建首个管理员账号');
+    const adminLogin = await request.post('/api/auth/login', {
+      data: { username: adminUsername, password: PASSWORD },
+    });
+    expect(adminLogin.ok()).toBeTruthy();
+    const adminToken = ((await adminLogin.json()) as { token: string }).token;
+    const asAdmin = { Authorization: `Bearer ${adminToken}` };
+
+    const created = await request.post('/api/nodes', {
+      headers: asAdmin,
+      data: { name: 'AdminOnly', type: 'link', url: 'https://example.com' },
+    });
+    expect(created.status()).toBe(201);
+    const adminNode = (await created.json()) as { id: string };
+
+    // 新注册的普通成员看不到管理员的图标，且拥有自己的一份初始图标
+    const memberName = uniqueName('member');
+    const member = await register(request, memberName);
+    expect(member.user.username).toBe(memberName);
+    const asMember = { Authorization: `Bearer ${member.token}` };
+    const memberNodes = (await (await request.get('/api/nodes', { headers: asMember })).json()) as Array<{
+      id: string;
+      name: string;
+    }>;
+    expect(memberNodes.some((n) => n.name === 'AdminOnly')).toBe(false);
+    expect(memberNodes.length).toBeGreaterThanOrEqual(20);
+    expect((await request.get(`/api/nodes/${adminNode.id}`, { headers: asMember })).status()).toBe(404);
+    // 普通成员不能访问管理员接口
+    expect((await request.get('/api/auth/users', { headers: asMember })).status()).toBe(403);
+
+    // 管理员可查看账号列表、禁用/启用成员、重置恢复码、创建与删除账号
+    const usersRes = await request.get('/api/auth/users', { headers: asAdmin });
+    expect(usersRes.ok()).toBeTruthy();
+    const { users } = (await usersRes.json()) as {
+      users: Array<{ id: string; username: string; role: string; disabled: boolean; nodeCount: number }>;
+    };
+    const adminRow = users.find((u) => u.username === adminUsername);
+    const memberRow = users.find((u) => u.username === memberName);
+    expect(adminRow?.role).toBe('admin');
+    expect(adminRow?.nodeCount).toBeGreaterThanOrEqual(20);
+    expect(memberRow?.role).toBe('user');
+    expect(memberRow?.nodeCount).toBeGreaterThanOrEqual(20);
+
+    expect((await request.patch(`/api/auth/users/${memberRow!.id}`, {
+      headers: asAdmin,
+      data: { disabled: true },
+    })).ok()).toBeTruthy();
+    // 禁用后旧会话立即失效、且无法重新登录
+    expect((await request.get('/api/nodes', { headers: asMember })).status()).toBe(401);
+    expect((await request.post('/api/auth/login', {
+      data: { username: memberName, password: PASSWORD },
+    })).status()).toBe(403);
+    expect((await request.patch(`/api/auth/users/${memberRow!.id}`, {
+      headers: asAdmin,
+      data: { disabled: false },
+    })).ok()).toBeTruthy();
+
+    const reset = await request.post(`/api/auth/users/${memberRow!.id}/recovery-code`, { headers: asAdmin });
+    expect(reset.ok()).toBeTruthy();
+    expect(((await reset.json()) as { recoveryCode: string }).recoveryCode).toBeTruthy();
+
+    // 管理员新建成员 → 可用新密码登录且工作区独立 → 管理员删除后无法登录
+    const extraName = uniqueName('extra');
+    const createdUser = await request.post('/api/auth/users', {
+      headers: asAdmin,
+      data: { username: extraName, password: PASSWORD, displayName: 'Extra' },
+    });
+    expect(createdUser.status()).toBe(201);
+    const extra = (await createdUser.json()) as { user: { id: string }; recoveryCode: string };
+    expect(extra.recoveryCode).toBeTruthy();
+
+    const extraLogin = await request.post('/api/auth/login', {
+      data: { username: extraName, password: PASSWORD },
+    });
+    expect(extraLogin.ok()).toBeTruthy();
+    const extraToken = ((await extraLogin.json()) as { token: string }).token;
+    const extraNodes = (await (await request.get('/api/nodes', {
+      headers: { Authorization: `Bearer ${extraToken}` },
+    })).json()) as unknown[];
+    expect(extraNodes.length).toBeGreaterThanOrEqual(20);
+
+    expect((await request.delete(`/api/auth/users/${extra.user.id}`, { headers: asAdmin })).ok()).toBeTruthy();
+    expect((await request.post('/api/auth/login', {
+      data: { username: extraName, password: PASSWORD },
+    })).status()).toBe(401);
   });
 
   test('前端弹窗：强制登录 → 注册（展示恢复码）→ 保持登录 → 退出', async ({ page }) => {

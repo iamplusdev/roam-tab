@@ -11,7 +11,8 @@ import { NodeService } from './services/node-service.js';
 import { ScanService } from './services/scan-service.js';
 import { SyncService } from './services/sync-service.js';
 import { registerApi } from './routes/api.js';
-import { seedIfEmpty } from './seed.js';
+import { seedIfEmpty, seedWorkspace } from './seed.js';
+import { LOCAL_OWNER, webdavSecretKey } from './owner.js';
 import { HttpError } from './http-error.js';
 import { createAccessGuard } from './auth.js';
 import { registerAuthRoutes } from './routes/auth.js';
@@ -88,17 +89,47 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
 
   const secrets = new SecretStore(sqlite, dbPath);
   migrateLegacyWebDavPassword(sqlite, secrets);
-  const accounts = new AccountService(sqlite);
+  const accounts = new AccountService(sqlite, {
+    // 首个账号认领本地工作区后，把旧 WebDAV 密码迁到该账号的分键名下
+    onFirstUser: (userId) => {
+      const legacy = secrets.get('webdav_password');
+      if (legacy) {
+        secrets.set(webdavSecretKey(userId), legacy);
+        secrets.remove('webdav_password');
+      }
+    },
+    // 新账号获得一份独立的初始热门图标
+    seedWorkspace: (userId) => seedWorkspace(sqlite, hlc, userId),
+    onUserDeleted: (userId) => { secrets.remove(webdavSecretKey(userId)); },
+  });
 
-  const nodeService = new NodeService(db, hlc);
+  // 每个工作区一份 NodeService / SyncService（按需创建并缓存），所有读写按 owner 隔离
+  const nodeServices = new Map<string, NodeService>();
+  const nodeServiceFor = (ownerId: string): NodeService => {
+    let service = nodeServices.get(ownerId);
+    if (!service) {
+      service = new NodeService(db, hlc, ownerId);
+      nodeServices.set(ownerId, service);
+    }
+    return service;
+  };
+
   const scanService = new ScanService(db, process.env.ROAMTAB_DOCKER_PROXY_URL ?? null);
   const events = new RealtimeBus();
-  const syncService = new SyncService(db, hlc, secrets, () => events.publish('sync'));
+  const syncServices = new Map<string, SyncService>();
+  const syncFor = (ownerId: string): SyncService => {
+    let service = syncServices.get(ownerId);
+    if (!service) {
+      service = new SyncService(db, hlc, secrets, ownerId, () => events.publish('sync'));
+      syncServices.set(ownerId, service);
+    }
+    return service;
+  };
   const iconService = new IconService(db, resolve(dirname(resolve(dbPath)), 'icons'));
   const iconFetchService = new IconFetchService(iconService);
 
   app.addHook('onClose', async () => {
-    syncService.stopAutoSync();
+    for (const service of syncServices.values()) service.stopAutoSync();
     sqlite.close();
   });
 
@@ -136,10 +167,14 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     done();
   });
 
-  await registerApi(app, { db, nodeService, scanService, syncService, secrets, iconService, iconFetchService, events, basePath });
+  await registerApi(app, {
+    db, accounts, nodeServiceFor, scanService, syncFor, secrets, iconService, iconFetchService, events, basePath,
+  });
 
-  // 启动自动同步轮询（WebDAV 未启用时自动跳过）
-  syncService.startAutoSync();
+  // 为本地工作区与所有可用账号恢复自动同步轮询（WebDAV 未启用时自动跳过）
+  for (const ownerId of new Set([LOCAL_OWNER, ...accounts.listUserIds()])) {
+    syncFor(ownerId).startAutoSync();
+  }
 
   // 健康检查
   app.get(`${basePath}/api/health`, async () => ({ ok: true, ts: Date.now() }));

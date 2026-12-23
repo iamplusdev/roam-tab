@@ -54,12 +54,8 @@ self.addEventListener('fetch', (event) => {
     const cache = await caches.open(CACHE);
     const hit = await cache.match(req);
     if (hit) return hit;
-    try {
-      const res = await fetch(req);
-      if (res.ok && res.type === 'basic') void cache.put(req, res.clone());
-      return res;
-    } catch (err) {
-      throw err;
-    }
+    const res = await fetch(req);
+    if (res.ok && res.type === 'basic') void cache.put(req, res.clone());
+    return res;
   })());
 });

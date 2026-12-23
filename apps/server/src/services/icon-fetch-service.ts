@@ -24,18 +24,23 @@ export interface FetchedIcon extends UploadedIcon {
  * 2. 逐个下载候选并按分值与魔数校验，命中即存入 IconService（与上传共用去重）。
  * 3. 防护：仅 http(s)、限制重定向与响应大小、拒绝云元数据端点。
  *    自托管场景需要抓取局域网 / 组网站点的图标，因此放行内网地址；该接口为写操作，
- *    已受 API token 与同源 Origin 校验保护。
+ *    已受 API token / 账号会话与同源 Origin 校验保护，图标归属发起请求的工作区。
  */
 export class IconFetchService {
   constructor(private icons: IconService) {}
 
-  async fetch(url: string): Promise<FetchedIcon> {
+  async fetch(ownerId: string, url: string): Promise<FetchedIcon> {
     const target = this.assertPublicUrl(url);
     const page = await this.get(target.toString(), 'text/html');
     let html = '';
-    if (page) html = page.body.toString('utf8').slice(0, MAX_HTML_BYTES);
+    let base = target;
+    if (page) {
+      html = page.body.toString('utf8').slice(0, MAX_HTML_BYTES);
+      // 页面经过重定向后，相对图标地址须基于最终地址解析
+      base = new URL(page.url);
+    }
 
-    const candidates = this.candidates(html, target);
+    const candidates = this.candidates(html, base);
     const tried = new Set<string>();
     for (const c of candidates) {
       if (tried.has(c.url)) continue;
@@ -48,7 +53,7 @@ export class IconFetchService {
       }
       if (!asset) continue;
       try {
-        const stored = this.icons.store(asset.body, asset.mime, `fetch:${target.hostname}`);
+        const stored = this.icons.store(ownerId, asset.body, asset.mime, `fetch:${target.hostname}`);
         return { ...stored, sourceUrl: c.url };
       } catch {
         // 内容校验不通过（如 HTML 伪装成图片），继续下一个候选
@@ -99,7 +104,7 @@ export class IconFetchService {
   }
 
   /** 带 SSRF 防护的 GET；kind 决定响应大小上限，图标额外校验 Content-Type */
-  private async get(raw: string, kind: 'text/html' | 'image'): Promise<{ body: Buffer; mime: string } | null> {
+  private async get(raw: string, kind: 'text/html' | 'image'): Promise<{ body: Buffer; mime: string; url: string } | null> {
     let current = this.assertPublicUrl(raw);
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
       const controller = new AbortController();
@@ -132,7 +137,7 @@ export class IconFetchService {
       try {
         const buf = Buffer.from(await res.arrayBuffer());
         if (buf.length > limit) return null;
-        return { body: buf, mime };
+        return { body: buf, mime, url: current.toString() };
       } catch {
         return null;
       }
