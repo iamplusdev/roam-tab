@@ -203,7 +203,7 @@ docker compose pull roamtab
 docker compose up -d --no-build
 ```
 
-Docker Hub 仓库页的完整说明由 `README.dockerhub.md` 维护，随 `v*` 标签发布自动同步；修改该文件后在下一次发布或手动触发描述同步即可生效。
+Docker Hub 仓库页的完整说明由 `README.dockerhub.md` 维护：push 到 `main` 或发布 `v*` 标签时都会自动同步仓库描述与 README（Docker Hub 短描述上限约 100 字节，修改时请保持简短）。
 
 升级步骤（数据库迁移在服务启动时自动执行，版本记录在 `schema_migrations`）：
 

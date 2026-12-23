@@ -121,5 +121,5 @@ jobs:
           username: ${{ env.DOCKERHUB_USERNAME }}
           password: ${{ env.DOCKERHUB_TOKEN }}
           repository: ${{ env.DOCKERHUB_REPOSITORY }}
-          short-description: Docker 部署的自托管起始页：聚合搜索、图标管理、文件夹拖拽、Docker 容器扫描、WebDAV 多端同步。
+          short-description: Docker 部署的自托管起始页：聚合搜索、图标管理、容器扫描与 WebDAV 同步
           readme-filepath: ./README.dockerhub.md

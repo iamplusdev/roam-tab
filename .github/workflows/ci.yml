@@ -82,3 +82,26 @@ jobs:
           tags: roamtab:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  # main 分支更新 Docker Hub 仓库描述与 README（修改 README.dockerhub.md 后无需发版即可同步）
+  dockerhub:
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME || vars.DOCKER_USERNAME || secrets.DOCKER_USERNAME || 'iamplusdev' }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN || vars.DOCKERHUB_TOKEN || secrets.DOCKER_TOKEN || vars.DOCKER_TOKEN }}
+      DOCKERHUB_REPOSITORY: ${{ vars.DOCKERHUB_REPOSITORY || vars.DOCKERHUB_REPO || 'iamplusdev/roam-tab' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Update Docker Hub description & README
+        if: env.DOCKERHUB_TOKEN != ''
+        continue-on-error: true
+        uses: peter-evans/dockerhub-description@v5
+        with:
+          username: ${{ env.DOCKERHUB_USERNAME }}
+          password: ${{ env.DOCKERHUB_TOKEN }}
+          repository: ${{ env.DOCKERHUB_REPOSITORY }}
+          short-description: Docker 部署的自托管起始页：聚合搜索、图标管理、容器扫描与 WebDAV 同步
+          readme-filepath: ./README.dockerhub.md
