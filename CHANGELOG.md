@@ -2,6 +2,18 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.3.1] - 2026-12-23
+
+### 新增
+
+- **Docker Hub 发布通道**：发布工作流（`.github/workflows/release.yml`）在推送 `v*` 标签时同时向 Docker Hub（`iamplusdev/roam-tab`）与 GHCR 推送 `linux/amd64` + `linux/arm64` 双架构镜像（语义化版本、次版本与 `latest`，预发布标签不覆盖 `latest`），并自动用 `README.dockerhub.md` 更新 Docker Hub 仓库描述与完整 README。凭据读取仓库 Variables / Secrets（`DOCKERHUB_USERNAME`、`DOCKERHUB_TOKEN`，未配置令牌时警告并仅推 GHCR）。
+- **Dockerfile 构建校验**：CI 在测试与 E2E 通过后执行单架构镜像构建（不推送），确保依赖与构建产物可正常打包。
+- **Docker Hub 专用说明**：新增 `README.dockerhub.md`（功能特性、快速开始、镜像标签与架构、环境变量、备份升级、安全建议），README 补充 Docker Hub 拉取与发布凭据配置说明。
+
+### 变更
+
+- 版本号统一升至 `0.3.1`；GitHub Release 创建改为幂等，重复运行不再因 Release 已存在而失败。
+
 ## [0.3.0] - 2026-12-23
 
 ### 新增

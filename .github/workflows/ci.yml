@@ -62,3 +62,23 @@ jobs:
             playwright-report/
             test-results/
           retention-days: 7
+
+  # 校验 Dockerfile 可构建（不推送）；打 v* 标签时由 release.yml 构建并推送镜像
+  docker:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build image (no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: false
+          tags: roamtab:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

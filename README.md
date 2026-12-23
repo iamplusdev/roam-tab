@@ -2,7 +2,7 @@
 
 Docker 部署的自托管起始页：聚合搜索、图标管理、文件夹拖拽、Docker 容器扫描、WebDAV 多端同步。
 
-> 当前进度：**v0.3.0** —— 阶段 1–5 功能完成，并补齐本地账号与按账号数据隔离、管理员账号管理、浏览器书签导入、首次使用引导、多架构镜像发布与健康检查，以及 ESLint / 服务端单测覆盖率 / Dependabot 工程闭环。
+> 当前进度：**v0.3.1** —— 阶段 1–5 功能完成，并补齐本地账号与按账号数据隔离、管理员账号管理、浏览器书签导入、首次使用引导、Docker Hub / GHCR 多架构镜像发布与健康检查，以及 ESLint / 服务端单测覆盖率 / Dependabot 工程闭环。
 
 ## 键盘操作与可访问性
 
@@ -108,7 +108,7 @@ corepack pnpm test:e2e         # Playwright E2E（系统 Chrome，独立 DB 与 
 corepack pnpm verify           # 以上步骤一次跑完
 ```
 
-合并引擎的属性测试（fast-check）会随机生成操作序列，验证任意顺序下多端收敛、墓碑不复活、修复后树无环——这是同步正确性的主要保障，改动合并逻辑后务必运行。服务端单测（`apps/server/test/`，Vitest）覆盖账号服务（注册认领、管理员边界、禁用/删除、恢复码、限流）、WebDAV 客户端与同步主流程（412 重试、降级、owner 隔离、自动同步退避）、图标存储与抓取（SSRF 拒绝、重定向、候选优先级）、凭据加密与 HLC。GitHub Actions（`.github/workflows/ci.yml`）在 push / PR 时执行 lint → typecheck → test → build → E2E，并上传服务端覆盖率报告；`.github/dependabot.yml` 每周检查 npm 与 Docker 依赖、每月检查 GitHub Actions。E2E 共 20 项，分两个套件——主套件 14 项覆盖首屏、初始图标 seed、按地址抓取图标、API 边界、凭据脱敏、单/多地址右键菜单、畸形请求拒绝、按需加载、上传图标、PWA 离线快照、状态推送、搜索与设置中心、浏览器书签导入；账号套件 6 项（`e2e/accounts.spec.ts`，独立 3101 端口、每次重建的账号测试库）覆盖注册/登录、恢复码重置密码、改密与重新生成恢复码、会话守卫、账号数据隔离与管理员账号管理、前端弹窗流程。使用 `.workbuddy/tmp/e2e/` 下的独立数据库，不影响本地预览数据。
+合并引擎的属性测试（fast-check）会随机生成操作序列，验证任意顺序下多端收敛、墓碑不复活、修复后树无环——这是同步正确性的主要保障，改动合并逻辑后务必运行。服务端单测（`apps/server/test/`，Vitest）覆盖账号服务（注册认领、管理员边界、禁用/删除、恢复码、限流）、WebDAV 客户端与同步主流程（412 重试、降级、owner 隔离、自动同步退避）、图标存储与抓取（SSRF 拒绝、重定向、候选优先级）、凭据加密与 HLC。GitHub Actions（`.github/workflows/ci.yml`）在 push / PR 时执行 lint → typecheck → test → build → E2E → Docker 镜像构建校验，并上传服务端覆盖率报告；`.github/dependabot.yml` 每周检查 npm 与 Docker 依赖、每月检查 GitHub Actions。E2E 共 20 项，分两个套件——主套件 14 项覆盖首屏、初始图标 seed、按地址抓取图标、API 边界、凭据脱敏、单/多地址右键菜单、畸形请求拒绝、按需加载、上传图标、PWA 离线快照、状态推送、搜索与设置中心、浏览器书签导入；账号套件 6 项（`e2e/accounts.spec.ts`，独立 3101 端口、每次重建的账号测试库）覆盖注册/登录、恢复码重置密码、改密与重新生成恢复码、会话守卫、账号数据隔离与管理员账号管理、前端弹窗流程。使用 `.workbuddy/tmp/e2e/` 下的独立数据库，不影响本地预览数据。
 
 ## 数据库迁移
 
@@ -136,8 +136,21 @@ node dist/index.js
 根目录 `docker-compose.yml` 同时启动应用与极简只读代理：
 
 ```bash
+# 方式一：本地构建
 docker compose up -d --build
+
+# 方式二：直接拉取已发布镜像（Docker Hub）
+export ROAMTAB_IMAGE=iamplusdev/roam-tab:latest
+docker compose pull roamtab
+docker compose up -d --no-build
 # 访问 http://localhost:3001（生产建议只监听内网并经反代暴露）
+```
+
+也可以只运行单容器（不含容器扫描代理）：
+
+```bash
+docker run -d --name roamtab -p 3001:3001 -v roamtab-data:/app/data \
+  --restart unless-stopped iamplusdev/roam-tab:latest
 ```
 
 代理服务 `docker-proxy/` 只读挂载 `/var/run/docker.sock`，不映射主机端口，仅放行 `GET /containers/json`；应用的 `ROAMTAB_DOCKER_PROXY_URL` 指向它。若 NAS 环境无法挂载 docker.sock，容器扫描会自动禁用，其余功能不受影响。
@@ -169,14 +182,28 @@ docker compose start roamtab
 
 ### 已发布镜像与升级
 
-推送 `v*` 标签会触发 `.github/workflows/release.yml`：构建 `linux/amd64` 与 `linux/arm64` 双架构镜像并推送到 GHCR（`ghcr.io/<owner>/roam-tab`），同时创建 GitHub Release。Compose 内置健康检查（`/api/health`，30 秒间隔），`docker compose ps` 会显示 `healthy` / `unhealthy`。
+CI/CD 分两部分：
+
+- **CI（`.github/workflows/ci.yml`）**：每次 push / PR 在 lint、类型检查、单测、构建与 E2E 全部通过后，额外执行一次单架构镜像构建（`push: false`，`linux/amd64`），用于校验 Dockerfile 与依赖可正常打包。
+- **CD（`.github/workflows/release.yml`）**：推送 `v*` 标签后构建 `linux/amd64` + `linux/arm64` 双架构镜像，同时推送到 **Docker Hub**（`iamplusdev/roam-tab`）与 **GHCR**（`ghcr.io/iamplusdev/roam-tab`），标签包含语义化版本、次版本号与 `latest`（预发布标签不覆盖 `latest`）；随后创建 GitHub Release，并用 `README.dockerhub.md` 更新 Docker Hub 仓库描述与完整 README。Compose 内置健康检查（`/api/health`，30 秒间隔），`docker compose ps` 会显示 `healthy` / `unhealthy`。
+
+发布凭据在 GitHub 仓库的 **Settings → Secrets and variables → Actions** 中配置（Variables 与 Secrets 均可，Variables 优先）：
+
+| 名称 | 必填 | 说明 |
+| :-- | :-- | :-- |
+| `DOCKERHUB_USERNAME` | 否 | Docker Hub 用户名，缺省回退为 `iamplusdev`（兼容别名 `DOCKER_USERNAME`） |
+| `DOCKERHUB_TOKEN` | 是 | Docker Hub Access Token（建议 Read/Write/Delete 权限，用于推送镜像及更新仓库描述；兼容别名 `DOCKER_TOKEN`）。未配置时工作流会给出警告并仅推送 GHCR |
+| `DOCKERHUB_REPOSITORY` | 否 | 镜像仓库名，缺省 `iamplusdev/roam-tab` |
 
 ```bash
-# 用发布镜像运行（不本地构建）
-export ROAMTAB_IMAGE=ghcr.io/iamplusdev/roam-tab:v0.3.0
+# 用发布镜像运行（不本地构建），Docker Hub 与 GHCR 任选其一
+export ROAMTAB_IMAGE=iamplusdev/roam-tab:v0.3.1
+# 或：export ROAMTAB_IMAGE=ghcr.io/iamplusdev/roam-tab:v0.3.1
 docker compose pull roamtab
 docker compose up -d --no-build
 ```
+
+Docker Hub 仓库页的完整说明由 `README.dockerhub.md` 维护，随 `v*` 标签发布自动同步；修改该文件后在下一次发布或手动触发描述同步即可生效。
 
 升级步骤（数据库迁移在服务启动时自动执行，版本记录在 `schema_migrations`）：
 

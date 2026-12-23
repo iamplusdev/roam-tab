@@ -8,6 +8,19 @@ permissions:
   contents: read
   packages: write
 
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  # Docker Hub 发布配置，按以下顺序读取（Variables 优先，其次 Secrets）：
+  #   DOCKERHUB_USERNAME / DOCKER_USERNAME（缺省回退为 iamplusdev）
+  #   DOCKERHUB_TOKEN / DOCKER_TOKEN（必须配置；建议使用具有 Read/Write/Delete 权限的 Access Token）
+  #   DOCKERHUB_REPOSITORY / DOCKERHUB_REPO（缺省 iamplusdev/roam-tab）
+  DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME || vars.DOCKER_USERNAME || secrets.DOCKER_USERNAME || 'iamplusdev' }}
+  DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN || vars.DOCKERHUB_TOKEN || secrets.DOCKER_TOKEN || vars.DOCKER_TOKEN }}
+  DOCKERHUB_REPOSITORY: ${{ vars.DOCKERHUB_REPOSITORY || vars.DOCKERHUB_REPO || 'iamplusdev/roam-tab' }}
+
 jobs:
   image:
     runs-on: ubuntu-latest
@@ -21,6 +34,27 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
+      - name: Resolve target registries
+        id: targets
+        env:
+          GHCR_IMAGE: ghcr.io/${{ github.repository }}
+        run: |
+          images="$GHCR_IMAGE"
+          if [ -n "$DOCKERHUB_TOKEN" ]; then
+            images="$images"$'\n'"$DOCKERHUB_REPOSITORY"
+            echo "dockerhub=true" >> "$GITHUB_OUTPUT"
+            echo "- 推送目标：GHCR（$GHCR_IMAGE） + Docker Hub（$DOCKERHUB_REPOSITORY）" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "dockerhub=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::未检测到 DOCKERHUB_TOKEN / DOCKER_TOKEN，本次仅推送 GHCR；在仓库 Variables 或 Secrets 中配置后即可同时推送 Docker Hub。"
+            echo "- 推送目标：仅 GHCR（$GHCR_IMAGE）；未配置 Docker Hub 令牌，已跳过 Docker Hub。" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          {
+            echo "images<<EOF"
+            printf '%s\n' "$images"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Log in to GHCR
         uses: docker/login-action@v3
         with:
@@ -28,15 +62,23 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Log in to Docker Hub
+        if: steps.targets.outputs.dockerhub == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: docker.io
+          username: ${{ env.DOCKERHUB_USERNAME }}
+          password: ${{ env.DOCKERHUB_TOKEN }}
+
       - name: Docker metadata（版本号 / 次版本 / latest）
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/${{ github.repository }}
+          images: ${{ steps.targets.outputs.images }}
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest
+            type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
 
       - name: Build and push multi-arch image
         uses: docker/build-push-action@v6
@@ -63,6 +105,21 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" \
-            --title "RoamTab ${GITHUB_REF_NAME}" \
-            --generate-notes
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            echo "GitHub Release ${GITHUB_REF_NAME} 已存在，跳过创建"
+          else
+            gh release create "${GITHUB_REF_NAME}" \
+              --title "RoamTab ${GITHUB_REF_NAME}" \
+              --generate-notes
+          fi
+
+      - name: Update Docker Hub description & README
+        if: env.DOCKERHUB_TOKEN != ''
+        continue-on-error: true
+        uses: peter-evans/dockerhub-description@v5
+        with:
+          username: ${{ env.DOCKERHUB_USERNAME }}
+          password: ${{ env.DOCKERHUB_TOKEN }}
+          repository: ${{ env.DOCKERHUB_REPOSITORY }}
+          short-description: Docker 部署的自托管起始页：聚合搜索、图标管理、文件夹拖拽、Docker 容器扫描、WebDAV 多端同步。
+          readme-filepath: ./README.dockerhub.md
