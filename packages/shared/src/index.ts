@@ -277,7 +277,7 @@ export const DEFAULT_SETTINGS: Settings = {
   minimal: false,
   showQuote: true,
   showGroupSwitcher: true,
-  groups: [{ id: DEFAULT_GROUP_ID, name: '默认分组' }],
+  groups: [{ id: DEFAULT_GROUP_ID, name: '主页' }],
   open: { searchNewTab: true, iconNewTab: true },
   search: {
     show: true,
@@ -473,6 +473,17 @@ export function normalizeLegacySettingsPatch(raw: unknown): SettingsPatch {
       clock.showWeekday = clock.showDate;
     }
     copy.clock = clock;
+  }
+  // 旧版把首个分组命名为「默认分组」，升级后统一显示为「主页」
+  if (Array.isArray(copy.groups)) {
+    copy.groups = (copy.groups as unknown[]).map((g) => {
+      if (g && typeof g === 'object') {
+        const group = { ...(g as Record<string, unknown>) };
+        if (group.id === DEFAULT_GROUP_ID && group.name === '默认分组') group.name = '主页';
+        return group;
+      }
+      return g;
+    });
   }
   // 旧版 icons.size 范围 36–72、search.width 420 等均落在新范围内，无需转换
   return copy as SettingsPatch;

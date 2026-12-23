@@ -1,5 +1,7 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { safeEqual } from './services/secret-store.js';
+import type { AccountService } from './services/account-service.js';
+import { authenticateRequest } from './routes/auth.js';
 
 export interface AccessGuardOptions {
   basePath: string;
@@ -9,6 +11,8 @@ export interface AccessGuardOptions {
   allowedOrigins: string[];
   /** 是否对写操作校验 Origin（防第三方页面 CSRF） */
   strictOrigin: boolean;
+  /** 本地账号服务：启用后非 /api/auth/* 的 API 请求需携带有效会话 */
+  accounts: AccountService;
 }
 
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -32,9 +36,16 @@ export function createAccessGuard(opts: AccessGuardOptions) {
       const supplied = readToken(request);
       if (!supplied || !safeEqual(supplied, opts.token)) {
         reply.header('WWW-Authenticate', 'Bearer realm="RoamTab"');
-        void reply.code(401).send({ error: '需要访问令牌' });
+        void reply.code(401).send({ error: '需要访问令牌', code: 'TOKEN_REQUIRED' });
         return;
       }
+    }
+
+    // 账号会话校验：/api/auth/* 自身放行（登录/注册/重置入口），其余 API 需登录
+    const isAuthRoute = url.startsWith(`${apiPrefix}auth/`) || url.startsWith('/api/auth/');
+    if (!isAuthRoute && opts.accounts.authRequired() && !authenticateRequest(opts.accounts, request)) {
+      void reply.code(401).send({ error: '请先登录', code: 'SESSION_REQUIRED' });
+      return;
     }
 
     if (!opts.strictOrigin || !WRITE_METHODS.has(request.method) || allowAnyOrigin) return;

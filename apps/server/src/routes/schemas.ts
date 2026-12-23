@@ -126,3 +126,49 @@ export const pinBody = {
     iconType: { type: 'string' as const, enum: ['favicon', 'builtin'] },
   },
 };
+
+const shortText = { type: 'string' as const, maxLength: 256 };
+
+export const registerBody = {
+  type: 'object' as const,
+  required: ['username', 'password'],
+  properties: {
+    username: shortText,
+    password: shortText,
+    displayName: shortText,
+  },
+};
+
+export const loginBody = {
+  type: 'object' as const,
+  required: ['username', 'password'],
+  properties: {
+    username: shortText,
+    password: shortText,
+  },
+};
+
+export const resetPasswordBody = {
+  type: 'object' as const,
+  required: ['username', 'recoveryCode', 'newPassword'],
+  properties: {
+    username: shortText,
+    recoveryCode: shortText,
+    newPassword: shortText,
+  },
+};
+
+export const changePasswordBody = {
+  type: 'object' as const,
+  required: ['currentPassword', 'newPassword'],
+  properties: {
+    currentPassword: shortText,
+    newPassword: shortText,
+  },
+};
+
+export const recoveryCodeBody = {
+  type: 'object' as const,
+  required: ['password'],
+  properties: { password: shortText },
+};

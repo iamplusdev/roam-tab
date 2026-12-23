@@ -1,10 +1,22 @@
 import { describe, it, expect } from 'vitest';
-import { DEFAULT_SETTINGS, mergeSettings, sanitizeSettingsPatch } from './index';
+import { DEFAULT_SETTINGS, mergeSettings, normalizeLegacySettingsPatch, sanitizeSettingsPatch } from './index';
 
 describe('图标分组设置', () => {
-  it('默认设置包含默认分组', () => {
+  it('默认设置包含主页分组', () => {
     expect(DEFAULT_SETTINGS.groups.length).toBe(1);
     expect(DEFAULT_SETTINGS.groups[0].id).toBe('default');
+    expect(DEFAULT_SETTINGS.groups[0].name).toBe('主页');
+  });
+
+  it('老库的「默认分组」升级后显示为「主页」', () => {
+    const patch = normalizeLegacySettingsPatch({
+      groups: [
+        { id: 'default', name: '默认分组' },
+        { id: 'work', name: '工作' },
+      ],
+    });
+    const next = mergeSettings(DEFAULT_SETTINGS, patch);
+    expect(next.groups.map((g) => g.name)).toEqual(['主页', '工作']);
   });
 
   it('groups 补丁整体替换现有分组', () => {

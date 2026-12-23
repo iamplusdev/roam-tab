@@ -113,6 +113,11 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ nodes, settings, activeGroupId, loading: false, offline: false });
       return true;
     } catch (err) {
+      // 需要登录时由账号弹窗承接，不在背景显示离线/报错横幅，也避免展示旧快照
+      if ((err as { code?: string }).code === 'SESSION_REQUIRED') {
+        set({ loading: false, error: null, offline: false });
+        return false;
+      }
       // 服务不可达时用最近一次成功加载的本地快照渲染，避免首屏空白
       const snapshot = readLocalSnapshot();
       if (snapshot) {

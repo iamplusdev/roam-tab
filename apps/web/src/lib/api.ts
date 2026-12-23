@@ -84,6 +84,24 @@ const BASE = (() => {
 /** 可选 API 访问令牌：服务端设置 ROAMTAB_API_TOKEN 时，每个设备在此保存一次 */
 const TOKEN_KEY = 'roamtab.apiToken';
 export const AUTH_REQUIRED_EVENT = 'roamtab:auth-required';
+/** 账号会话失效/未登录：前端弹出账号弹窗 */
+export const SESSION_REQUIRED_EVENT = 'roamtab:session-required';
+
+export interface AccountInfo {
+  id: string;
+  username: string;
+  displayName: string;
+  createdAt: number;
+}
+
+export interface AuthState {
+  accountsEnabled: boolean;
+  authRequired: boolean;
+  hasAccounts: boolean;
+  authenticated: boolean;
+  user: AccountInfo | null;
+  allowRegistration: boolean;
+}
 
 export function getApiToken(): string {
   try {
@@ -97,11 +115,12 @@ export function setApiToken(token: string): void {
   try { localStorage.setItem(TOKEN_KEY, token.trim()); } catch { /* 隐私模式下忽略 */ }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function rawRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const hasBody = init?.body !== undefined && init?.body !== null;
   const token = getApiToken();
   const res = await fetch(`${BASE}${path}`, {
     ...init,
+    credentials: 'same-origin',
     headers: {
       // 仅在有请求体时声明 JSON，避免 DELETE/无 body 的 POST 被服务端以空 JSON 拒收
       ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
@@ -109,21 +128,65 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       ...(init?.headers ?? {}),
     },
   });
-  if (res.status === 401) {
-    window.dispatchEvent(new CustomEvent(AUTH_REQUIRED_EVENT));
+  let body: { error?: string; message?: string; code?: string } | null = null;
+  try {
+    body = (await res.json()) as { error?: string; message?: string; code?: string };
+  } catch {
+    // ignore
   }
   if (!res.ok) {
-    let message = `${res.status} ${res.statusText}`;
-    try {
-      const body = (await res.json()) as { error?: string; message?: string };
-      message = body.error ?? body.message ?? message;
-    } catch {
-      // ignore
-    }
-    throw new Error(message);
+    const message = body?.error ?? body?.message ?? `${res.status} ${res.statusText}`;
+    const err = new Error(message) as Error & { code?: string; status?: number };
+    err.code = body?.code;
+    err.status = res.status;
+    throw err;
   }
-  return res.json() as Promise<T>;
+  return body as T;
 }
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  try {
+    return await rawRequest<T>(path, init);
+  } catch (err) {
+    const code = (err as { code?: string }).code;
+    if ((err as { status?: number }).status === 401) {
+      window.dispatchEvent(new CustomEvent(code === 'SESSION_REQUIRED' ? SESSION_REQUIRED_EVENT : AUTH_REQUIRED_EVENT));
+    }
+    throw err;
+  }
+}
+
+/** 账号接口自身不触发登录弹窗，避免登录失败时循环弹出 */
+export const authApi = {
+  state: () => rawRequest<AuthState>('/auth/state'),
+  register: (input: { username: string; password: string; displayName?: string }) =>
+    rawRequest<{ user: AccountInfo; token: string; recoveryCode: string }>('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  login: (input: { username: string; password: string }) =>
+    rawRequest<{ user: AccountInfo; token: string }>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  logout: () => rawRequest<{ ok: boolean }>('/auth/logout', { method: 'POST' }),
+  me: () => rawRequest<{ user: AccountInfo }>('/auth/me'),
+  resetPassword: (input: { username: string; recoveryCode: string; newPassword: string }) =>
+    rawRequest<{ ok: boolean }>('/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  changePassword: (input: { currentPassword: string; newPassword: string }) =>
+    rawRequest<{ ok: boolean }>('/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  regenerateRecoveryCode: (input: { password: string }) =>
+    rawRequest<{ recoveryCode: string }>('/auth/recovery-code', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+};
 
 export const api = {
   listNodes: () => request<Node[]>('/nodes'),

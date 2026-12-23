@@ -6,7 +6,6 @@ import figmaSvg from 'simple-icons/icons/figma.svg?raw';
 import vercelSvg from 'simple-icons/icons/vercel.svg?raw';
 import reactSvg from 'simple-icons/icons/react.svg?raw';
 import gmailSvg from 'simple-icons/icons/gmail.svg?raw';
-import csdnSvg from 'simple-icons/icons/csdn.svg?raw';
 import intellijSvg from 'simple-icons/icons/intellijidea.svg?raw';
 import shieldsSvg from 'simple-icons/icons/shieldsdotio.svg?raw';
 import leetcodeSvg from 'simple-icons/icons/leetcode.svg?raw';
@@ -32,6 +31,8 @@ interface BrandSpec {
   fg: string;
   /** 24×24 品牌矢量路径 */
   path?: string;
+  /** 固化的官方品牌 SVG（支持多色/多路径） */
+  svg?: { vb: string; body: string; color?: boolean };
   icon?: typeof Coffee;
   text?: string;
   /** 字形占图标尺寸比例 */
@@ -50,12 +51,9 @@ const CORE_BRANDS: Record<string, BrandSpec> = {
   react: { bg: '#20232A', fg: '#61DAFB', path: pathOf(reactSvg) },
   java: { bg: 'linear-gradient(145deg, #2c2c30, #131316)', fg: '#f89820', icon: Coffee, glyphScale: 0.46 },
   gmail: { bg: '#ffffff', fg: '#EA4335', path: pathOf(gmailSvg) },
-  csdn: { bg: '#FC5531', fg: '#ffffff', path: pathOf(csdnSvg) },
   idea: { bg: '#000000', fg: '#ffffff', path: pathOf(intellijSvg) },
   shields: { bg: '#FF6A3D', fg: '#ffffff', path: pathOf(shieldsSvg) },
-  feishu: { bg: 'linear-gradient(145deg, #4c8dff, #2e63f0)', fg: '#ffffff', text: '飞', glyphScale: 0.42 },
   leetcode: { bg: '#FFA116', fg: '#ffffff', path: pathOf(leetcodeSvg) },
-  wps: { bg: 'linear-gradient(145deg, #3b8cff, #1e5fe0)', fg: '#ffffff', text: 'W', glyphScale: 0.44 },
   arco: { bg: 'linear-gradient(145deg, #2b74ff, #0e42c9)', fg: '#ffffff', text: 'A', glyphScale: 0.44 },
   antdv: { bg: '#0170FE', fg: '#ffffff', path: pathOf(antdesignSvg) },
 };
@@ -154,7 +152,16 @@ export function BuiltinIcon({ name, iconName, iconType, iconUrl, iconRef, siteUr
         }`}
         aria-label={name}
       >
-        {brand.path ? (
+        {brand.svg ? (
+          <svg
+            viewBox={brand.svg.vb}
+            width={glyph}
+            height={glyph}
+            fill="currentColor"
+            aria-hidden="true"
+            dangerouslySetInnerHTML={{ __html: brand.svg.body }}
+          />
+        ) : brand.path ? (
           <svg viewBox="0 0 24 24" width={glyph} height={glyph} fill="currentColor" aria-hidden="true">
             <path d={brand.path} />
           </svg>

@@ -29,11 +29,14 @@ import {
   Star,
   Sun,
   Terminal,
+  UserPlus,
+  UserRound,
   UtensilsCrossed,
   Wrench,
   type LucideIcon,
 } from 'lucide-react';
 import type { IconGroup } from '@roamtab/shared';
+import { authApi } from '../lib/api';
 import { useAppStore } from '../store/useAppStore';
 import { useIsDark } from '../lib/useIsDark';
 
@@ -70,7 +73,7 @@ const GROUP_ICON_RULES: Array<[RegExp, LucideIcon]> = [
   [/其他|杂项|misc/i, Layers],
 ];
 
-/** 名称无语义命中时按次序分配不同图标，避免多个默认分组长得一样 */
+/** 名称无语义命中时按次序分配不同图标，避免多个同名分组长得一样 */
 const FALLBACK_ICONS: LucideIcon[] = [Layers, Bookmark, Grid2X2, Box, Star, Shapes];
 
 function pickGroupIcon(name: string): LucideIcon | null {
@@ -101,6 +104,19 @@ export function SideRail() {
   const dark = useIsDark();
   const [revealed, setRevealed] = useState(false);
   const [coarsePointer, setCoarsePointer] = useState(false);
+  const [accountsEnabled, setAccountsEnabled] = useState(true);
+  const [needsSetup, setNeedsSetup] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    void authApi.state().then((s) => {
+      if (alive) {
+        setAccountsEnabled(s.accountsEnabled);
+        setNeedsSetup(s.accountsEnabled && !s.hasAccounts);
+      }
+    }).catch(() => { /* 离线时忽略 */ });
+    return () => { alive = false; };
+  }, []);
 
   // 触摸设备（平板）没有悬停，自动隐藏会无法唤出侧栏，因此触屏上始终展示
   useEffect(() => {
@@ -175,9 +191,7 @@ export function SideRail() {
             title="关于 RoamTab"
             aria-label="关于 RoamTab"
             onClick={() => openSettings('about')}
-            className={`flex h-7 w-7 items-center justify-center overflow-hidden rounded-full ring-1 transition ${iconBtn} ${
-              dark ? 'bg-white/12 ring-white/20' : 'bg-white/45 ring-white/60'
-            }`}
+            className={`flex h-7 w-7 items-center justify-center overflow-hidden rounded-full transition ${iconBtn}`}
           >
             <img src={LOGO_URL} alt="" draggable={false} className="h-full w-full object-cover" />
           </button>
@@ -220,8 +234,21 @@ export function SideRail() {
           </button>
         </nav>
 
-        {/* 底部两个快捷图标，不加分隔线 */}
+        {/* 底部快捷图标，不加分隔线 */}
         <div className="flex shrink-0 flex-col items-center gap-2 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2">
+          {accountsEnabled && (
+            <button
+              type="button"
+              title={needsSetup ? '创建首个账号' : '账号'}
+              aria-label={needsSetup ? '创建首个账号' : '账号'}
+              onClick={() => window.dispatchEvent(new CustomEvent('roamtab:open-account', {
+                detail: { mode: needsSetup ? 'register' : 'login' },
+              }))}
+              className={iconBtn}
+            >
+              {needsSetup ? <UserPlus size={18} strokeWidth={1.7} /> : <UserRound size={18} strokeWidth={1.7} />}
+            </button>
+          )}
           <button
             type="button"
             title={dark ? '切换到浅色' : '切换到深色'}

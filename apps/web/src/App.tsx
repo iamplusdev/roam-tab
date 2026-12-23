@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { FolderPlus, Settings, X } from 'lucide-react';
+import { FolderPlus, Settings, UserRound, X } from 'lucide-react';
 import { Backdrop } from './components/Backdrop';
 import { Clock } from './components/Clock';
 import { SearchBar } from './components/SearchBar';
@@ -9,6 +9,8 @@ import type { SettingsSection } from './components/SettingsDialog';
 import { Quote } from './components/Quote';
 import { NetworkBadge } from './components/NetworkBadge';
 import { TokenDialog } from './components/TokenDialog';
+import { AccountDialog, type AccountMode } from './components/AccountDialog';
+import { SESSION_REQUIRED_EVENT } from './lib/api';
 import { useNetworkMonitor } from './lib/network-env';
 import { subscribeRealtime } from './lib/realtime';
 import { useAppStore } from './store/useAppStore';
@@ -50,6 +52,9 @@ export default function App() {
   const [settingsSection, setSettingsSection] = useState<SettingsSection>(() =>
     window.location.hash === '#dock' ? 'docker' : 'open',
   );
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [accountMode, setAccountMode] = useState<AccountMode>('login');
+  const [accountDismissible, setAccountDismissible] = useState(true);
   const showSidebar = settings.sidebar.show;
   const sidebarLeft = settings.sidebar.position === 'left';
   // 侧边栏只占桌面/平板横向空间的留白，移动端隐藏侧栏并使用右上角快捷入口
@@ -117,15 +122,30 @@ export default function App() {
       showSettings(section);
     };
     const onOpenDock = () => showSettings('docker');
+    const onOpenAccount = (e: Event) => {
+      const detail = (e as CustomEvent<{ mode?: AccountMode } | undefined>).detail;
+      setAccountMode(detail?.mode ?? 'login');
+      setAccountDismissible(true);
+      setAccountOpen(true);
+    };
+    const onSessionRequired = () => {
+      setAccountMode('login');
+      setAccountDismissible(false);
+      setAccountOpen(true);
+    };
     const onOnline = () => {
       if (useAppStore.getState().syncStatus?.enabled) void syncNow();
     };
     window.addEventListener('roamtab:open-settings', onOpenSettings);
     window.addEventListener('roamtab:open-dock', onOpenDock);
+    window.addEventListener('roamtab:open-account', onOpenAccount);
+    window.addEventListener(SESSION_REQUIRED_EVENT, onSessionRequired);
     window.addEventListener('online', onOnline);
     return () => {
       window.removeEventListener('roamtab:open-settings', onOpenSettings);
       window.removeEventListener('roamtab:open-dock', onOpenDock);
+      window.removeEventListener('roamtab:open-account', onOpenAccount);
+      window.removeEventListener(SESSION_REQUIRED_EVENT, onSessionRequired);
       window.removeEventListener('online', onOnline);
     };
   }, [syncNow]);
@@ -143,6 +163,12 @@ export default function App() {
       {showSidebar && <SideRail />}
       <NetworkBadge />
       <TokenDialog />
+      <AccountDialog
+        open={accountOpen}
+        initialMode={accountMode}
+        dismissible={accountDismissible}
+        onClose={() => setAccountOpen(false)}
+      />
 
       <main
         className={`mx-auto flex min-h-[100dvh] max-w-[1400px] flex-col items-center px-3 pb-[calc(5.5rem+env(safe-area-inset-bottom))] pt-[max(1.25rem,env(safe-area-inset-top))] sm:px-6 sm:pb-28 sm:pt-[9vh] ${sidePad}`}
@@ -221,6 +247,16 @@ export default function App() {
           className="flex h-9 w-9 items-center justify-center rounded-full text-white/95 transition active:scale-90 active:bg-white/15"
         >
           <FolderPlus size={17} strokeWidth={1.9} className="drop-shadow-[0_1px_3px_rgba(8,30,55,0.45)]" />
+        </button>
+        <span aria-hidden className="mx-0.5 h-4 w-px bg-white/25" />
+        <button
+          type="button"
+          aria-label="账号"
+          title="账号"
+          onClick={() => window.dispatchEvent(new CustomEvent('roamtab:open-account'))}
+          className="flex h-9 w-9 items-center justify-center rounded-full text-white/95 transition active:scale-90 active:bg-white/15"
+        >
+          <UserRound size={17} strokeWidth={1.9} className="drop-shadow-[0_1px_3px_rgba(8,30,55,0.45)]" />
         </button>
         <span aria-hidden className="mx-0.5 h-4 w-px bg-white/25" />
         <button

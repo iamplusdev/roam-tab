@@ -23,7 +23,7 @@ Docker 部署的自托管起始页：聚合搜索、图标管理、文件夹拖�
 - 离线队列：节点变更写 `op_queue`（存操作），同步成功后清空；online 事件、定时轮询（30s，失败指数退避至 5min）自动触发
 - 凭据安全：WebDAV 密码以 AES-256-GCM 加密存于 `app_secrets`（密钥为 `<DB_PATH>.key` 或 `ROAMTAB_SECRET_KEY`），旧版 `sync_state.etag` 明文在启动时自动迁移并抹除；API、导出与同步快照均不含明文
 - 冲突日志保留最近 200 条；墓碑常态永久保留，仅数量超过 10000 时清理 180 天前的最旧项
-- 合并引擎与地址策略均为纯函数，30 个单测/属性测试覆盖收敛性、墓碑不复活、环修复、四范围优先级与可达性选择
+- 合并引擎与地址策略均为纯函数，33 个单测/属性测试覆盖收敛性、墓碑不复活、环修复、四范围优先级、可达性选择与设置兼容迁移
 
 ## 已实现的容器扫描（阶段 3）
 
@@ -68,7 +68,7 @@ Docker 部署的自托管起始页：聚合搜索、图标管理、文件夹拖�
 ## 视觉风格
 
 - 对齐 iTab 的明亮通透风格：天空蓝渐变 + 雪山层次壁纸（5 套预设，自定义图片失败回退）、白色磨砂搜索胶囊、无胶囊的轻量日期与底部一言、透明圆角文件夹磁贴、右侧玻璃工具栏
-- 内置品牌图标使用官方矢量图形（GitHub / Figma / Vercel / React / Gmail / CSDN / IntelliJ IDEA / Shields / LeetCode / Ant Design 等，simple-icons 内联 SVG），其余用品牌色渐变字块
+- 内置品牌图标共 168 个站点：125 个已固化为官方品牌 SVG（ChatGPT / 抖音 / 飞书 / WPS / QQ 邮箱 / 百度网盘 / DeepSeek / 淘宝 / CSDN 等，构建时内联、运行时零外网依赖），其余无官方矢量源的站点使用品牌色渐变字块
 - 深色主题自动切换为深色玻璃控件；设置中心为右侧抽屉，弹窗统一 Portal 到 `body` 并使用弹窗栈
 
 ## 技术栈
@@ -76,7 +76,7 @@ Docker 部署的自托管起始页：聚合搜索、图标管理、文件夹拖�
 - 前端：React 18 + Vite + TypeScript + Tailwind CSS + Zustand
 - 后端：Fastify + TypeScript + better-sqlite3 + Drizzle ORM
 - 包管理：pnpm workspace（Node ≥ 22）
-- 加载策略：设置中心、网址导航、编辑弹窗按交互懒加载；首屏主包约 111KB gzip（拆分前 192KB）；初始 20 个图标即热门站点品牌，品牌 chunk（约 48KB gzip）随首屏加载，其余站点品牌按需补齐
+- 加载策略：设置中心、网址导航、编辑弹窗按交互懒加载；首屏主包约 113KB gzip（拆分前 192KB）；初始 20 个图标即热门站点品牌，品牌 chunk（约 74KB gzip，含 125 个固化品牌 SVG）随首屏加载，其余站点品牌按需补齐
 
 ## 本地开发
 
@@ -96,13 +96,13 @@ corepack pnpm dev
 
 ```bash
 corepack pnpm typecheck        # 三端 tsc --noEmit
-corepack pnpm test             # shared 单测 + 属性测试（30 项）
+corepack pnpm test             # shared 单测 + 属性测试（33 项）
 corepack pnpm build            # shared / server / web
 corepack pnpm test:e2e         # Playwright E2E（系统 Chrome，独立 DB 与 3100 端口）
 corepack pnpm verify           # 以上四步一次跑完
 ```
 
-合并引擎的属性测试（fast-check）会随机生成操作序列，验证任意顺序下多端收敛、墓碑不复活、修复后树无环——这是同步正确性的主要保障，改动合并逻辑后务必运行。GitHub Actions（`.github/workflows/ci.yml`）在 push / PR 时执行同样四步；E2E 13 项，覆盖首屏、初始图标 seed、按地址抓取图标、API 边界、凭据脱敏、单/多地址右键菜单、畸形请求拒绝、按需加载、上传图标、PWA 离线快照、状态推送、搜索与设置中心，使用 `.workbuddy/tmp/e2e/` 下的独立数据库，不影响本地预览数据。
+合并引擎的属性测试（fast-check）会随机生成操作序列，验证任意顺序下多端收敛、墓碑不复活、修复后树无环——这是同步正确性的主要保障，改动合并逻辑后务必运行。GitHub Actions（`.github/workflows/ci.yml`）在 push / PR 时执行同样四步；E2E 共 18 项，分两个套件——主套件 13 项覆盖首屏、初始图标 seed、按地址抓取图标、API 边界、凭据脱敏、单/多地址右键菜单、畸形请求拒绝、按需加载、上传图标、PWA 离线快照、状态推送、搜索与设置中心；账号套件 5 项（`e2e/accounts.spec.ts`，独立 3101 端口与账号测试库）覆盖注册/登录、恢复码重置密码、改密与重新生成恢复码、会话守卫与管理边界。使用 `.workbuddy/tmp/e2e/` 下的独立数据库，不影响本地预览数据。
 
 ## 数据库迁移
 
@@ -226,7 +226,21 @@ location /roamtab/ {
 }
 ```
 
-> 访问控制：应用无账号体系，默认对**写操作**做同源 `Origin` 校验（允许 curl 等无 Origin 的请求），跨域读与静态资源仍全放行。公网暴露时建议叠加：`ROAMTAB_API_TOKEN`（应用内令牌）、反代层 Basic Auth（Caddy `basicauth`、Nginx `auth_basic`）或仅内网/VPN 访问；需要第三方前端跨域写入时配置 `ROAMTAB_ALLOWED_ORIGINS`。WebDAV 密码用 AES-256-GCM 加密存于 `app_secrets`，密钥默认在 `<DB_PATH>.key`，**备份数据库时请一并备份该密钥文件**，否则重启后需重新填写密码。
+> 访问控制：默认对**写操作**做同源 `Origin` 校验（允许 curl 等无 Origin 的请求），跨域读与静态资源仍全放行。公网暴露时建议启用本地账号或叠加反代层 Basic Auth（Caddy `basicauth`、Nginx `auth_basic`）／仅内网 VPN 访问；需要第三方前端跨域写入时配置 `ROAMTAB_ALLOWED_ORIGINS`。WebDAV 密码用 AES-256-GCM 加密存于 `app_secrets`，密钥默认在 `<DB_PATH>.key`，**备份数据库时请一并备份该密钥文件**，否则重启后需重新填写密码。
+
+### 本地账号（可选）
+
+账号数据全部保存在本地 SQLite，无邮件服务、无云端依赖，保护的是**整个共享工作区**（所有账号共用同一份图标与设置，不做按用户数据隔离）：
+
+| 环境变量 | 默认 | 说明 |
+| :-- | :-- | :-- |
+| `ROAMTAB_ACCOUNTS` | `auto` | `auto`：无账号时开放访问，注册首个账号后自动要求登录；`1`：始终要求登录；`0`：关闭账号体系 |
+| `ROAMTAB_ALLOW_REGISTRATION` | `auto` | `auto`：仅允许创建首个账号；`1`：允许注册多个账号；`0`：禁止注册 |
+
+- **密码**：`scrypt` 加盐哈希（16B 盐 / 64B 派生），不存明文；会话令牌仅以 SHA-256 哈希落库，浏览器侧使用 `HttpOnly; SameSite=Lax` Cookie（也支持 Bearer 令牌供 API 调用）。
+- **忘记密码**：注册时一次性下发**恢复码**（服务端仅存哈希，不提供邮件找回），在「重置密码」页用「用户名 + 恢复码 + 新密码」自助重置，重置后所有设备会话失效；已登录可在账号中心修改密码或重新生成恢复码。
+- **防爆破**：登录 / 注册 / 重置按客户端 IP 限流（60 秒内最多 12 次）。
+- 可选叠加 `ROAMTAB_API_TOKEN`（设备令牌）使用；两者同时开启时须先通过设备令牌校验，再完成账号登录。
 
 ## API 概览
 
@@ -249,6 +263,11 @@ location /roamtab/ {
 | GET | `/api-icons/:ref` | 读取上传 / 抓取图标（`immutable` 缓存） |
 | GET | `/api/events` | SSE 变更推送（写操作 / 后台同步完成后按需刷新） |
 | GET | `/api/health` | 健康检查 |
+| GET | `/api/auth/state` | 账号状态（是否启用/需登录/可注册/当前用户） |
+| POST | `/api/auth/register` · `/api/auth/login` · `/api/auth/logout` | 注册（一次性返回恢复码）／登录／登出 |
+| GET | `/api/auth/me` | 当前登录用户 |
+| POST | `/api/auth/reset-password` | 用户名 + 恢复码重置密码（吊销全部会话） |
+| POST | `/api/auth/change-password` · `/api/auth/recovery-code` | 已登录修改密码／重新生成恢复码 |
 
 ## 文档
 

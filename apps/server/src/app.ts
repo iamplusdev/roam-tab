@@ -14,6 +14,8 @@ import { registerApi } from './routes/api.js';
 import { seedIfEmpty } from './seed.js';
 import { HttpError } from './http-error.js';
 import { createAccessGuard } from './auth.js';
+import { registerAuthRoutes } from './routes/auth.js';
+import { AccountService } from './services/account-service.js';
 import { SecretStore, migrateLegacyWebDavPassword } from './services/secret-store.js';
 import { IconService } from './services/icon-service.js';
 import { IconFetchService } from './services/icon-fetch-service.js';
@@ -86,6 +88,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
 
   const secrets = new SecretStore(sqlite, dbPath);
   migrateLegacyWebDavPassword(sqlite, secrets);
+  const accounts = new AccountService(sqlite);
 
   const nodeService = new NodeService(db, hlc);
   const scanService = new ScanService(db, process.env.ROAMTAB_DOCKER_PROXY_URL ?? null);
@@ -99,13 +102,13 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     sqlite.close();
   });
 
-  // 放行所有跨域读请求：无账号体系的自托管服务，允许任意来源（含外部设备 / 第三方前端）访问
-  // 写操作由 accessGuard 做同源 Origin 校验 + 可选 token 鉴权，避免任意网页可改写数据
+  // 放行所有跨域读请求：自托管服务允许任意来源（含外部设备 / 第三方前端）访问
+  // 写操作由 accessGuard 做同源 Origin 校验 + 可选 token / 账号会话鉴权，避免任意网页可改写数据
   await app.register(cors, {
     origin: true,
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'X-RoamTab-Token'],
-    credentials: false,
+    credentials: true,
     maxAge: 86400,
   });
 
@@ -116,13 +119,16 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     token: process.env.ROAMTAB_API_TOKEN?.trim() || null,
     allowedOrigins,
     strictOrigin: process.env.ROAMTAB_STRICT_ORIGIN !== '0',
+    accounts,
   }));
+
+  registerAuthRoutes(app, accounts, basePath);
 
   // 写操作成功后广播变更：前端据此按需刷新，取代定时轮询全量数据
   app.addHook('onResponse', (request, reply, done) => {
     if (reply.statusCode < 400 && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method)) {
       const url = request.url.split('?')[0];
-      if (url.startsWith(`${basePath}/api/`)) {
+      if (url.startsWith(`${basePath}/api/`) && !url.includes('/api/auth/')) {
         const kind: ChangeKind = url.includes('/settings') ? 'settings' : url.includes('/sync/') ? 'sync' : 'nodes';
         events.publish(kind);
       }

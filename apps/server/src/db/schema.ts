@@ -114,3 +114,23 @@ export const backups = sqliteTable('backups', {
   nodeCount: integer('node_count').notNull(),
   payloadJson: text('payload_json').notNull(),
 });
+
+export const authUsers = sqliteTable('auth_users', {
+  id: text('id').primaryKey(),
+  username: text('username').notNull().unique(),
+  displayName: text('display_name').notNull(),
+  /** scrypt$<salt hex>$<hash hex> */
+  passwordHash: text('password_hash').notNull(),
+  /** 一次性恢复码的 scrypt 哈希，用于忘记密码时自助重置 */
+  recoveryHash: text('recovery_hash').notNull(),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+});
+
+export const authSessions = sqliteTable('auth_sessions', {
+  /** 会话令牌的 SHA-256 哈希，库文件泄露也无法直接冒充登录 */
+  tokenHash: text('token_hash').primaryKey(),
+  userId: text('user_id').notNull().references(() => authUsers.id, { onDelete: 'cascade' }),
+  createdAt: integer('created_at').notNull(),
+  expiresAt: integer('expires_at').notNull(),
+});
