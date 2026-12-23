@@ -1,4 +1,4 @@
-FROM node:22-slim AS build
+FROM node:26-slim AS build
 
 # APT 源可覆盖（构建机直连 deb.debian.org 很慢时用镜像源加速）
 ARG APT_MIRROR=mirrors.aliyun.com
@@ -23,7 +23,7 @@ COPY . .
 RUN pnpm -r build
 
 # ---------- 运行阶段 ----------
-FROM node:22-slim AS runtime
+FROM node:26-slim AS runtime
 
 WORKDIR /app
 ENV NODE_ENV=production \
