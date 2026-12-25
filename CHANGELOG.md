@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### 文档
+
+- README 新增「单容器 Docker 部署（docker run）」章节：完整启动命令、健康检查、数据持久化与升级重建步骤、宿主机目录挂载、可选环境变量及容器扫描说明。
+
 ### 修复
 
 - Compose 数据卷固定命名为 `roamtab-data`（`name: roamtab-data`），不再随 Compose 项目目录名变化，重新安装 / 重建容器 / 换目录部署都复用同一数据卷；修正 README 备份命令中写错的卷名。

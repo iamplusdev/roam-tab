@@ -131,6 +131,42 @@ node dist/index.js
 
 访问 `http://localhost:3001`。SQLite 数据库位于 `apps/server/data/roamtab.db`。
 
+## 单容器 Docker 部署（docker run）
+
+只需要应用本体、不需要容器扫描时，可以直接用 `docker run` 启动（镜像支持 `linux/amd64` 与 `linux/arm64`）：
+
+```bash
+docker run -d --name roamtab \
+  -p 3001:3001 \
+  -v roamtab-data:/app/data \
+  --restart unless-stopped \
+  iamplusdev/roam-tab:latest
+```
+
+访问 `http://localhost:3001`。镜像已内置 `HEALTHCHECK`（30 秒探测 `/api/health`），`docker ps` 的状态列会显示 `healthy`。
+
+- **数据持久化**：`/app/data` 保存全部数据（SQLite 数据库、`roamtab.db.key` 密钥、`icons/` 图标），`-v roamtab-data:/app/data` 不能省略。升级时重新拉取镜像，删除旧容器后用同一条 `docker run` 命令重建即可保留数据：
+
+  ```bash
+  docker pull iamplusdev/roam-tab:latest
+  docker rm -f roamtab
+  # 再用上面的 docker run 命令启动
+  ```
+
+- **使用宿主机目录**（便于直接备份与迁移机器）：把挂载参数改为 `-v /volume1/docker/roamtab-data:/app/data`，目录需可写。
+- **可选环境变量**：在命令中追加 `-e`，例如启用访问令牌与固定密钥：
+
+  ```bash
+  docker run -d --name roamtab -p 3001:3001 \
+    -v roamtab-data:/app/data --restart unless-stopped \
+    -e ROAMTAB_API_TOKEN=change-me \
+    -e ROAMTAB_SECRET_KEY=<64位hex或base64的32字节密钥> \
+    iamplusdev/roam-tab:latest
+  ```
+
+  其它变量（`ROAMTAB_ACCOUNTS`、`ROAMTAB_ALLOWED_ORIGINS`、`ROAMTAB_BASE_PATH` 等）见下方「关键环境变量」。
+- **容器扫描**：单容器方式不包含 `docker-socket-proxy`，容器扫描会自动禁用，其余功能不受影响；需要扫描本机容器请使用下方 Compose 部署。
+
 ## Docker Compose 部署（含容器扫描）
 
 根目录 `docker-compose.yml` 同时启动应用与极简只读代理：
@@ -146,14 +182,7 @@ docker compose up -d --no-build
 # 访问 http://localhost:3001（生产建议只监听内网并经反代暴露）
 ```
 
-也可以只运行单容器（不含容器扫描代理）：
-
-```bash
-docker run -d --name roamtab -p 3001:3001 -v roamtab-data:/app/data \
-  --restart unless-stopped iamplusdev/roam-tab:latest
-```
-
-代理服务 `docker-proxy/` 只读挂载 `/var/run/docker.sock`，不映射主机端口，仅放行 `GET /containers/json`；应用的 `ROAMTAB_DOCKER_PROXY_URL` 指向它。若 NAS 环境无法挂载 docker.sock，容器扫描会自动禁用，其余功能不受影响。
+代理服务 `docker-proxy/` 只读挂载 `/var/run/docker.sock`，不映射主机端口，仅放行 `GET /containers/json`；应用的 `ROAMTAB_DOCKER_PROXY_URL` 指向它。若 NAS 环境无法挂载 docker.sock，容器扫描会自动禁用，其余功能不受影响。如果不需要容器扫描、想用更轻量的单容器方式，见上方「单容器 Docker 部署（docker run）」。
 
 Compose 支持两个覆盖变量：
 
