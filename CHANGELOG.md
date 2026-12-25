@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-25
+
 ### 新增
 
 - **容器扫描直连 Docker Socket（默认关闭，高风险可选）**：新增环境变量 `ROAMTAB_DOCKER_SOCKET`，显式设置后 `ScanService` 通过本机 Docker Unix Socket 直接请求 `GET /containers/json`，无需额外代理容器（同时配置时优先于 `ROAMTAB_DOCKER_PROXY_URL`，支持 `unix://` 前缀）。该方式等于把宿主机 Docker 控制权交给容器（`:ro` 挂载不限制 API 调用），README / Docker Hub 说明与前端扫描面板均已标注风险，推荐仍使用只读代理；新增 `scan-service` 15 项单测并纳入覆盖率统计。
@@ -15,6 +17,10 @@
 ### 修复
 
 - Compose 数据卷固定命名为 `roamtab-data`（`name: roamtab-data`），不再随 Compose 项目目录名变化，重新安装 / 重建容器 / 换目录部署都复用同一数据卷；修正 README 备份命令中写错的卷名。
+
+### 变更
+
+- 版本号统一升至 `0.3.2`；发布镜像起包含 `ROAMTAB_DOCKER_SOCKET` 开关与单容器 `docker run` 部署文档。
 
 ## [0.3.1] - 2026-12-23
 
