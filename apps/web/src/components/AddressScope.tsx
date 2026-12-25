@@ -47,6 +47,10 @@ interface Props {
   filled?: Partial<Record<NetworkScope, boolean>>;
   /** 点击“识别为某范围 · 切换”时的回调；缺省等同 onScopeChange */
   onSuggestScope?: (scope: NetworkScope) => void;
+  /** 设置 → 网络配置中当前范围的基础地址（归一化后）；用于提示与一键填入 */
+  configuredBase?: string;
+  /** 点击“填入网络配置地址”时的回调 */
+  onUseConfiguredBase?: (base: string) => void;
 }
 
 /** 访问地址录入：外网V4 / 外网V6 / 局域网 / 组网四类范围与自动协议补全提示 */
@@ -58,6 +62,8 @@ export function AddressScopeField({
   invalid = false,
   filled,
   onSuggestScope,
+  configuredBase = '',
+  onUseConfiguredBase,
 }: Props) {
   const meta = NETWORK_META[scope];
   const detected = detectNetworkScope(url);
@@ -115,6 +121,33 @@ export function AddressScopeField({
           }`}
         />
       </div>
+
+      {configuredBase && (
+        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px]">
+          {url.trim().startsWith(configuredBase) ? (
+            <span className="leading-relaxed font-medium text-accent">
+              {url.trim() === configuredBase
+                ? '已填入网络配置地址，继续补充端口或路径即可'
+                : '已使用网络配置地址，可继续补充或修改端口 / 路径'}
+            </span>
+          ) : (
+            <>
+              <span className="truncate leading-relaxed text-slate-400">
+                网络配置：<code className="font-mono text-[10px] text-slate-500">{configuredBase}</code>
+              </span>
+              {onUseConfiguredBase && (
+                <button
+                  type="button"
+                  onClick={() => onUseConfiguredBase(configuredBase)}
+                  className="shrink-0 font-medium text-accent transition hover:underline active:opacity-70"
+                >
+                  填入网络配置地址
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      )}
 
       <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px]">
         <span className="leading-relaxed text-slate-400">{meta.desc}</span>

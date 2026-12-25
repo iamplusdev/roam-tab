@@ -272,10 +272,11 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   resetSettings: async () => {
     const previous = get().settings;
-    // 仅重置外观与行为设置，保留 WebDAV 同步配置与凭据，以及用户已建的图标分组
+    // 仅重置外观与行为设置，保留 WebDAV 同步配置与凭据、网络配置，以及用户已建的图标分组
     const patch: SettingsPatch = { ...DEFAULT_SETTINGS };
     delete patch.webdav;
     delete patch.groups;
+    delete patch.network;
     set({ settings: mergeSettings(previous, patch), error: null });
     try {
       const merged = await api.saveSettings(patch);

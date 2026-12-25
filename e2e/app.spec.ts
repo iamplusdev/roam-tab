@@ -331,6 +331,108 @@ test.describe('RoamTab 核心链路', () => {
     expect(byId.get('c-jellyfin')?.url).toBe('http://127.0.0.1:8096');
     expect(byId.get('c-jellyfin')?.name).toBe('jellyfin');
     expect(byId.get('c-jellyfin')?.iconType).toBe('builtin');
-    expect(byId.get('c-jellyfin')?.network).toBe('lan');
+     expect(byId.get('c-jellyfin')?.network).toBe('lan');
+  });
+
+  test('网络配置：探测配置地址，批量/自定义添加自动补全基础地址', async ({ page, request }) => {
+    await request.put('/api/settings', {
+      data: { network: { lan: '192.168.50.10', public4: 'v4.example.com' } },
+    });
+    try {
+      const probed: string[] = [];
+      await page.route('http://192.168.50.10/**', async (route) => {
+        probed.push(route.request().url());
+        await route.fulfill({ status: 200, contentType: 'text/plain', body: 'ok' });
+      });
+      await page.route('https://v4.example.com/**', async (route) => {
+        probed.push(route.request().url());
+        await route.fulfill({ status: 200, contentType: 'text/plain', body: 'ok' });
+      });
+
+      await page.goto('/');
+      await expect(page.locator('[data-tile]').first()).toBeVisible();
+      // 网络检测会探测网络配置中填写的地址
+      await expect.poll(() => probed.includes('https://v4.example.com/')).toBe(true);
+      await expect(page.locator('[data-network-env]')).toHaveAttribute('data-network-env', /^(lan|public4)$/);
+
+      // 设置中心 → 网络配置：展示配置值，修改后失焦自动保存并归一化
+      await page.evaluate(() => {
+        window.dispatchEvent(new CustomEvent('roamtab:open-settings', { detail: { section: 'network' } }));
+      });
+      const lanInput = page.getByLabel('局域网地址');
+      await expect(lanInput).toHaveValue('192.168.50.10');
+      await expect(page.getByLabel('外网V4地址')).toHaveValue('v4.example.com');
+      await lanInput.fill('192.168.50.20');
+      await lanInput.blur();
+      await expect
+        .poll(async () => {
+          const res = await request.get('/api/settings');
+          return ((await res.json()) as { network?: { lan?: string } }).network?.lan;
+        })
+        .toBe('http://192.168.50.20');
+      await expect(page.getByText('已保存', { exact: false }).first()).toBeVisible();
+
+      // 容器发现批量添加：默认使用配置的局域网地址，切换范围同步更换基础地址
+      const now = Date.now();
+      const captured: Array<{ id: string; body: Record<string, unknown> }> = [];
+      const scan = {
+        ok: true,
+        discoveredAt: now,
+        items: [
+          { containerId: 'c-nextcloud', name: 'nextcloud', ports: [{ private: 80, public: 8080, type: 'tcp' }], discoveredAt: now },
+          { containerId: 'c-jellyfin', name: 'jellyfin', ports: [{ private: 8096, public: 8096, type: 'tcp' }], discoveredAt: now },
+        ],
+      };
+      await page.route('**/api/scan/containers**', (route) =>
+        route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(scan) }),
+      );
+      await page.route('**/api/discoveries/*/pin', async (route) => {
+        const req = route.request();
+        const parts = new URL(req.url()).pathname.split('/');
+        const id = decodeURIComponent(parts[parts.length - 2] ?? '');
+        captured.push({ id, body: req.postDataJSON() as Record<string, unknown> });
+        await route.fulfill({
+          status: 201,
+          contentType: 'application/json',
+          body: JSON.stringify({ id: `tmp-${id}`, name: id, type: 'link', url: 'https://example.com' }),
+        });
+      });
+
+      await page.locator('nav[aria-label="设置分区"]').getByRole('button', { name: '容器发现' }).click();
+      await expect(page.getByText('2 个容器')).toBeVisible();
+      await page.getByLabel('选择容器 nextcloud').check();
+      await page.getByLabel('选择容器 jellyfin').check();
+      await page.getByRole('button', { name: '批量添加 (2)' }).click();
+      await expect(page.getByRole('heading', { name: '批量添加为图标' })).toBeVisible();
+      await expect(page.getByLabel('nextcloud 访问地址')).toHaveValue('http://192.168.50.20:8080');
+
+      await page.getByRole('button', { name: '外网V4', exact: true }).click();
+      await expect(page.getByLabel('nextcloud 访问地址')).toHaveValue('https://v4.example.com:8080');
+      await expect(page.getByLabel('jellyfin 访问地址')).toHaveValue('https://v4.example.com:8096');
+
+      // 自动补全基础地址后手动补充剩余路径，提交并校验网络范围
+      await page.getByLabel('nextcloud 访问地址').fill('https://v4.example.com:8080/nas');
+      await page.getByRole('button', { name: '添加 2 个图标' }).click();
+      await expect(page.getByRole('heading', { name: '批量添加为图标' })).toHaveCount(0);
+      expect(captured).toHaveLength(2);
+      const byId = new Map(captured.map((c) => [c.id, c.body]));
+      expect(byId.get('c-nextcloud')?.url).toBe('https://v4.example.com:8080/nas');
+      expect(byId.get('c-nextcloud')?.network).toBe('public4');
+      expect(byId.get('c-jellyfin')?.url).toBe('https://v4.example.com:8096');
+
+      // 自定义添加图标：新建图标自动带入配置的基础地址，剩余部分手动补充
+      await page.locator('button[aria-label="关闭设置"]').click();
+      await page.locator('button').filter({ hasText: '添加图标' }).first().click();
+      await page.getByRole('button', { name: '自定义', exact: true }).click();
+      const nodeUrl = page.getByLabel('访问地址');
+      await expect(nodeUrl).toHaveValue('http://192.168.50.20');
+      await nodeUrl.fill('http://192.168.50.20:8080/files');
+      await expect(nodeUrl).toHaveValue('http://192.168.50.20:8080/files');
+      await page.keyboard.press('Escape');
+    } finally {
+      await request.put('/api/settings', {
+        data: { network: { public4: '', public6: '', lan: '', mesh: '' } },
+      });
+    }
   });
 });

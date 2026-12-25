@@ -10,7 +10,7 @@ function portText(p: Discovery['ports'][number]): string {
 }
 
 /** 设置中心 · 容器发现：只读扫描运行中的 Docker 容器，并固定为起始页图标 */
-export function DockerDiscovery() {
+export function DockerDiscovery({ onOpenNetwork }: { onOpenNetwork?: () => void } = {}) {
   const { scan, scanning, scanContainers, nodes } = useAppStore();
   const [pinning, setPinning] = useState<Discovery | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -118,11 +118,24 @@ export function DockerDiscovery() {
           </div>
         )}
 
-        <div className="mt-4 rounded-xl bg-slate-50 px-3.5 py-2.5 text-[11px] leading-relaxed text-slate-500">
+        <div className="mt-4 flex items-start justify-between gap-3 rounded-xl bg-slate-50 px-3.5 py-2.5 text-[11px] leading-relaxed text-slate-500">
           <span className="flex items-start gap-2">
             <ShieldCheck size={14} className="mt-0.5 shrink-0 text-emerald-600" />
-            固定图标时可选择地址类型（外网 / 局域网 / 组网），自动补全协议并保存；勾选多个容器可批量添加，默认按当前访问主机与已发布端口生成地址并支持逐条修改；同一容器重复固定会被跳过。
+            <span>
+              固定图标时可选择地址类型（外网 / 局域网 / 组网），自动补全协议并保存；勾选多个容器可批量添加，默认使用
+              <span className="font-medium text-slate-600">设置 → 网络配置</span>
+              中填写的地址（未配置时使用当前访问主机）并自动追加已发布端口，可在弹窗中继续补充端口或路径；同一容器重复固定会被跳过。
+            </span>
           </span>
+          {onOpenNetwork && (
+            <button
+              type="button"
+              onClick={onOpenNetwork}
+              className="shrink-0 rounded-lg bg-white px-2.5 py-1 text-[11px] font-medium text-accent shadow-sm ring-1 ring-slate-200/80 transition hover:bg-accent-soft active:scale-95"
+            >
+              网络配置
+            </button>
+          )}
         </div>
       </section>
 

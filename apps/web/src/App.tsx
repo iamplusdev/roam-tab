@@ -39,6 +39,7 @@ const SECTION_IDS: SettingsSection[] = [
   'appearance',
   'layout',
   'sidebar',
+  'network',
   'docker',
   'backup',
   'reset',

@@ -22,6 +22,7 @@ import {
   Check,
   History,
   Container,
+  Network,
 } from 'lucide-react';
 import type {
   BackupSummary,
@@ -37,6 +38,7 @@ import { WALLPAPER_PRESETS } from './Backdrop';
 import { Modal } from './Modal';
 import { BuiltinIcon } from './BuiltinIcon';
 import { DockerDiscovery } from './DockerDiscovery';
+import { NetworkSettings } from './NetworkSettings';
 import webPkg from '../../package.json';
 
 interface Props {
@@ -54,6 +56,7 @@ export type SettingsSection =
   | 'appearance'
   | 'layout'
   | 'sidebar'
+  | 'network'
   | 'docker'
   | 'backup'
   | 'reset'
@@ -70,6 +73,7 @@ const NAV: Array<{ id: SettingsSection; label: string; desc: string; icon: typeo
   { id: 'appearance', label: '主题/壁纸', desc: '深色模式、主题色与壁纸', icon: Palette },
   { id: 'layout', label: '布局', desc: '极简模式、一言与图标排列', icon: Rows3 },
   { id: 'sidebar', label: '侧边栏', desc: '侧边栏位置、是否隐藏、宽度', icon: PanelRight },
+  { id: 'network', label: '网络配置', desc: '各网络范围的访问地址，用于探测与添加图标', icon: Network },
   { id: 'docker', label: '容器发现', desc: '发现运行中的 Docker 服务并固定为图标', icon: Container },
   { id: 'backup', label: '备份与恢复', desc: '本地备份、导入导出与 WebDAV 同步', icon: DatabaseBackup },
   { id: 'reset', label: '重置设置', desc: '恢复成默认设置', icon: RotateCcw },
@@ -1564,8 +1568,11 @@ export function SettingsDialog({ open, onClose, initialSection }: Props) {
             </Card>
           )}
 
+          {/* ---------------- 网络配置 ---------------- */}
+          {section === 'network' && <NetworkSettings />}
+
           {/* ---------------- 容器发现（Docker） ---------------- */}
-          {section === 'docker' && <DockerDiscovery />}
+          {section === 'docker' && <DockerDiscovery onOpenNetwork={() => setSection('network')} />}
 
           {/* ---------------- 备份与恢复 ---------------- */}
           {section === 'backup' && (
@@ -1894,7 +1901,7 @@ export function SettingsDialog({ open, onClose, initialSection }: Props) {
                   <div className="min-w-0">
                     <div className="text-sm font-medium text-slate-800">重置设置</div>
                     <p className="mt-1 text-xs leading-relaxed text-slate-500">
-                      重置成默认配置，如壁纸、布局、主题、时钟、搜索栏与侧边栏，但不会重置图标与 WebDAV 同步配置。
+                      重置成默认配置，如壁纸、布局、主题、时钟、搜索栏与侧边栏，但不会重置图标、网络配置与 WebDAV 同步配置。
                     </p>
                     {resetNotice && <p className="mt-1 text-xs text-emerald-600">{resetNotice}</p>}
                   </div>

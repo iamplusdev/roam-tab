@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
 import { X, Container } from 'lucide-react';
 import {
+  configuredNetworkBase,
+  containerAddress,
   detectNetworkScope,
+  firstConfiguredScope,
   normalizeLinkUrl,
   type Discovery,
   type NetworkScope,
@@ -48,13 +51,6 @@ function publishedPort(d: Discovery): number | undefined {
   return (tcp ?? d.ports.find((p) => p.public))?.public;
 }
 
-function buildUrl(host: string, port: number | undefined, scope: NetworkScope): string {
-  if (!host || !port) return '';
-  const protocol = NETWORK_META[scope].protocol;
-  const defaultPort = (protocol === 'http://' && port === 80) || (protocol === 'https://' && port === 443);
-  return `${protocol}${host}${defaultPort ? '' : `:${port}`}`;
-}
-
 function portLabel(d: Discovery): string {
   if (!d.ports.length) return '无发布端口';
   return d.ports
@@ -66,6 +62,7 @@ function portLabel(d: Discovery): string {
 export function PinBatchDialog({ discoveries, onClose }: Props) {
   const { pinDiscoveries } = useAppStore();
   const activeGroupId = useAppStore((s) => s.activeGroupId);
+  const network = useAppStore((s) => s.settings.network);
   const [host, setHost] = useState('');
   const [scope, setScope] = useState<NetworkScope>('lan');
   const [rows, setRows] = useState<Row[]>([]);
@@ -75,31 +72,56 @@ export function PinBatchDialog({ discoveries, onClose }: Props) {
 
   useEffect(() => {
     if (!discoveries) return;
-    const h = hostOfLocation();
-    const s = initialScope(h);
-    setHost(h);
+    const net = useAppStore.getState().settings.network;
+    const locationHost = hostOfLocation();
+    // 优先使用设置 → 网络配置中填写的地址；未配置时回退为当前浏览器访问的主机
+    const preferred = firstConfiguredScope(net);
+    const s = preferred ?? initialScope(locationHost);
+    const base = preferred ? configuredNetworkBase(net, preferred) : '';
+    const initialHost = base || locationHost;
+    setHost(initialHost);
     setScope(s);
-    setRows(discoveries.map((d) => ({ id: d.containerId, discovery: d, url: buildUrl(h, publishedPort(d), s), touched: false })));
+    setRows(
+      discoveries.map((d) => ({
+        id: d.containerId,
+        discovery: d,
+        url: containerAddress(initialHost, s, publishedPort(d)),
+        touched: false,
+      })),
+    );
     setInvalid(new Set());
     setFormError(null);
   }, [discoveries]);
 
   if (!discoveries) return null;
 
-  const changeHost = (next: string) => {
-    setHost(next);
-    setFormError(null);
+  const configuredBase = configuredNetworkBase(network, scope);
+  const hostIsConfigured = Boolean(configuredBase) && host.trim() === configuredBase;
+
+  const refreshRows = (nextHost: string, nextScope: NetworkScope) => {
     setRows((prev) =>
-      prev.map((r) => (r.touched ? r : { ...r, url: buildUrl(next, publishedPort(r.discovery), scope) })),
+      prev.map((r) =>
+        r.touched ? r : { ...r, url: containerAddress(nextHost, nextScope, publishedPort(r.discovery)) },
+      ),
     );
   };
 
-  const changeScope = (next: NetworkScope) => {
-    setScope(next);
+  const changeHost = (next: string) => {
+    setHost(next);
     setFormError(null);
-    setRows((prev) =>
-      prev.map((r) => (r.touched ? r : { ...r, url: buildUrl(host, publishedPort(r.discovery), next) })),
-    );
+    refreshRows(next, scope);
+  };
+
+  const changeScope = (next: NetworkScope) => {
+    const net = useAppStore.getState().settings.network;
+    const base = configuredNetworkBase(net, next);
+    // 旧范围是自动填入的配置地址且新范围未配置时，回到当前访问主机，避免沿用错误地址
+    const fallbackHost = host.trim() === configuredNetworkBase(net, scope) ? hostOfLocation() : host;
+    const nextHost = base || fallbackHost;
+    setScope(next);
+    setHost(nextHost);
+    setFormError(null);
+    refreshRows(nextHost, next);
   };
 
   const changeUrl = (id: string, url: string) => {
@@ -169,20 +191,41 @@ export function PinBatchDialog({ discoveries, onClose }: Props) {
             批量添加为图标
           </h2>
           <p className="mt-1 text-xs leading-relaxed text-slate-500">
-            已选 <span className="font-medium text-slate-700">{rows.length}</span> 个容器 · 固定到当前分组；默认按宿主机地址与已发布端口生成访问地址，可在下方逐条修改。
+            已选 <span className="font-medium text-slate-700">{rows.length}</span> 个容器 · 固定到当前分组；默认按
+            {hostIsConfigured ? '「网络配置」中的地址' : '宿主机地址'}与已发布端口生成访问地址，可在下方逐条修改。
           </p>
         </div>
 
         <div className="mb-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
-          <label className="block text-[13px] font-medium text-slate-600">
-            宿主机地址
-            <input
-              value={host}
-              onChange={(e) => changeHost(e.target.value)}
-              placeholder="nas.local 或 192.168.1.10"
-              className={`mt-1.5 ${INPUT}`}
-            />
-          </label>
+          <div>
+            <label className="block text-[13px] font-medium text-slate-600">
+              宿主机地址
+              <input
+                value={host}
+                onChange={(e) => changeHost(e.target.value)}
+                placeholder="192.168.1.10 或 https://nas.example.com"
+                className={`mt-1.5 ${INPUT}`}
+              />
+            </label>
+            {hostIsConfigured ? (
+              <div className="mt-1.5 text-[11px] leading-relaxed text-accent">
+                已按设置 → 网络配置自动填入基础地址，继续补充端口或反代路径即可
+              </div>
+            ) : configuredBase ? (
+              <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] leading-relaxed text-slate-400">
+                <span className="truncate">
+                  网络配置：<code className="font-mono text-[10px] text-slate-500">{configuredBase}</code>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => changeHost(configuredBase)}
+                  className="shrink-0 font-medium text-accent transition hover:underline active:opacity-70"
+                >
+                  使用网络配置地址
+                </button>
+              </div>
+            ) : null}
+          </div>
           <div>
             <div className="mb-1.5 text-[13px] font-medium text-slate-600">地址范围</div>
             <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="批量地址网络范围">
@@ -236,7 +279,7 @@ export function PinBatchDialog({ discoveries, onClose }: Props) {
                   value={r.url}
                   onChange={(e) => changeUrl(r.id, e.target.value)}
                   aria-label={`${r.discovery.name} 访问地址`}
-                  placeholder="未发布端口，请填写访问地址（如反代地址）"
+                  placeholder="请填写访问地址（未发布端口时补充端口或反代路径）"
                   className={`mt-2 ${INPUT} ${isBad ? 'border-red-300 focus:border-red-400 focus:ring-red-100' : ''}`}
                 />
               </div>

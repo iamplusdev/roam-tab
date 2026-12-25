@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { ChevronRight, Compass, Download, Image as ImageIcon, Loader2, X } from 'lucide-react';
 import {
   NETWORK_SCOPES,
+  configuredNetworkBase,
+  firstConfiguredScope,
   normalizeLinkUrl,
   normalizeNetworkScope,
   detectNetworkScope,
@@ -35,9 +37,12 @@ export function NodeDialog({ open, node, onClose, onBrowse }: Props) {
   const builtinIconKeys = useBuiltinIconKeys();
   const { addNode, editNode, error, clearError } = useAppStore();
   const activeGroupId = useAppStore((s) => s.activeGroupId);
+  const networkConfig = useAppStore((s) => s.settings.network);
   const [name, setName] = useState('');
   const [urls, setUrls] = useState<Record<NetworkScope, string>>(EMPTY_URLS);
   const [scope, setScope] = useState<NetworkScope>('public4');
+  // 由网络配置自动填入、用户尚未补充的前缀；切换范围时若未补充则清掉，避免保存无关地址
+  const [autoFilled, setAutoFilled] = useState<Partial<Record<NetworkScope, string>>>({});
   const [type, setType] = useState<Node['type']>('link');
   const [iconType, setIconType] = useState<IconType>('builtin');
   const [iconName, setIconName] = useState('');
@@ -59,15 +64,25 @@ export function NodeDialog({ open, node, onClose, onBrowse }: Props) {
     setUrlInvalid(false);
     setName(node?.name ?? '');
     const initial: Record<NetworkScope, string> = { ...EMPTY_URLS };
+    const network = useAppStore.getState().settings.network;
+    const auto: Partial<Record<NetworkScope, string>> = {};
+    let initialScope: NetworkScope;
     if (node) {
       for (const item of resolveNodeAddresses(node)) initial[item.scope] = item.url;
+      initialScope = normalizeNetworkScope(node.network, node.url ?? '') ?? detectNetworkScope(node.url ?? '');
+    } else {
+      // 新建时优先选已配置的范围，并把配置的地址作为前缀填入，用户补充端口或路径即可
+      const preferred = firstConfiguredScope(network);
+      initialScope = preferred ?? 'public4';
+      const base = preferred ? configuredNetworkBase(network, preferred) : '';
+      if (preferred && base) {
+        initial[preferred] = base;
+        auto[preferred] = base;
+      }
     }
     setUrls(initial);
-    setScope(
-      node
-        ? normalizeNetworkScope(node.network, node.url ?? '') ?? detectNetworkScope(node.url ?? '')
-        : 'public4',
-    );
+    setAutoFilled(auto);
+    setScope(initialScope);
     setType(node?.type ?? 'link');
     setIconType(node?.iconType ?? 'builtin');
     setIconName(node?.iconName ?? '');
@@ -82,7 +97,47 @@ export function NodeDialog({ open, node, onClose, onBrowse }: Props) {
   if (!open) return null;
 
   const url = urls[scope];
+  const configuredBase = configuredNetworkBase(networkConfig, scope);
   const filledCount = NETWORK_SCOPES.filter((s) => urls[s].trim()).length;
+
+  const changeScope = (next: NetworkScope) => {
+    if (next === scope) return;
+    const net = useAppStore.getState().settings.network;
+    const base = configuredNetworkBase(net, next);
+    const updated = { ...urls };
+    const nextAuto = { ...autoFilled };
+    const prevAuto = autoFilled[scope];
+    // 当前范围只是自动填入前缀、用户没补充内容时，切走即清空
+    if (prevAuto && updated[scope] === prevAuto) {
+      updated[scope] = '';
+      delete nextAuto[scope];
+    }
+    // 目标范围为空且已配置地址时，自动填入基础地址
+    if (base && !updated[next].trim()) {
+      updated[next] = base;
+      nextAuto[next] = base;
+    }
+    setUrls(updated);
+    setAutoFilled(nextAuto);
+    setScope(next);
+    setUrlInvalid(false);
+    setFormError(null);
+  };
+
+  const changeUrl = (next: string) => {
+    setUrls((prev) => ({ ...prev, [scope]: next }));
+    const auto = autoFilled[scope];
+    if (auto !== undefined && next !== auto) {
+      setAutoFilled((prev) => {
+        if (prev[scope] !== auto) return prev;
+        const out = { ...prev };
+        delete out[scope];
+        return out;
+      });
+    }
+    setUrlInvalid(false);
+    setFormError(null);
+  };
   const filledMap: Partial<Record<NetworkScope, boolean>> = {
     public4: Boolean(urls.public4.trim()),
     public6: Boolean(urls.public6.trim()),
@@ -298,26 +353,26 @@ export function NodeDialog({ open, node, onClose, onBrowse }: Props) {
             <AddressScopeField
               scope={scope}
               filled={filledMap}
-              onScopeChange={(next) => {
-                setScope(next);
-                setUrlInvalid(false);
-                setFormError(null);
-              }}
+              onScopeChange={changeScope}
               onSuggestScope={(next) => {
                 setUrls((prev) =>
                   prev[next].trim() ? prev : { ...prev, [scope]: '', [next]: prev[scope] },
                 );
+                setAutoFilled({});
                 setScope(next);
                 setUrlInvalid(false);
                 setFormError(null);
               }}
               url={url}
-              onUrlChange={(next) => {
-                setUrls((prev) => ({ ...prev, [scope]: next }));
+              onUrlChange={changeUrl}
+              invalid={urlInvalid}
+              configuredBase={configuredBase}
+              onUseConfiguredBase={(base) => {
+                setUrls((prev) => ({ ...prev, [scope]: base }));
+                setAutoFilled((prev) => ({ ...prev, [scope]: base }));
                 setUrlInvalid(false);
                 setFormError(null);
               }}
-              invalid={urlInvalid}
             />
 
             {filledCount > 1 && (

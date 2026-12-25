@@ -184,8 +184,18 @@ export function NetworkBadge() {
               </button>
             );
           })}
-          <div className="mt-1 border-t border-slate-100 px-2.5 pb-1 pt-1.5 text-[11px] leading-relaxed text-slate-400">
-            打开图标时按当前网络选地址，优先级：局域网 → 外网V4 → 外网V6 → 组网；延迟为各范围最快可达地址的往返时间
+          <div className="mt-1 border-t border-slate-100 px-2.5 pb-1.5 pt-1.5 text-[11px] leading-relaxed text-slate-400">
+            打开图标时按当前网络选地址，优先级：局域网 → 外网V4 → 外网V6 → 组网；延迟为各范围最快可达地址的往返时间。
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                window.dispatchEvent(new CustomEvent('roamtab:open-settings', { detail: { section: 'network' } }));
+              }}
+              className="mt-1 font-medium text-accent transition hover:underline active:opacity-70"
+            >
+              填写网络地址（IPv4 / IPv6 / 局域网 / 组网）
+            </button>
           </div>
         </div>
       )}

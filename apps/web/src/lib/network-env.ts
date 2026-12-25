@@ -1,8 +1,8 @@
 import { useEffect } from 'react';
 import { create } from 'zustand';
 import {
-  ADDRESS_PRIORITY, detectNetworkEnv, normalizeNetworkScope, resolveNodeAddresses,
-  type NetworkReachability, type NetworkScope, type Node,
+  ADDRESS_PRIORITY, configuredNetworkBase, detectNetworkEnv, normalizeNetworkScope, resolveNodeAddresses,
+  type NetworkAddresses, type NetworkReachability, type NetworkScope, type Node,
 } from '@roamtab/shared';
 import { useAppStore } from '../store/useAppStore';
 
@@ -100,6 +100,36 @@ export function latencyTone(ms: number | null | undefined): string {
   return 'bg-red-400';
 }
 
+/** 收集设置中网络配置提供的探测源（每个范围最多一个，优先探测） */
+function configuredOrigins(network: Partial<NetworkAddresses> | undefined, scope: NetworkScope): string[] {
+  const base = configuredNetworkBase(network, scope);
+  if (!base) return [];
+  try {
+    return [new URL(base).origin];
+  } catch {
+    return [];
+  }
+}
+
+/** 合并网络配置与图标地址里的探测源（去重，配置地址优先，总数不超过 limit） */
+function probeOrigins(
+  nodes: Node[],
+  scope: NetworkScope,
+  network: Partial<NetworkAddresses> | undefined,
+  limit = MAX_PROBES,
+): string[] {
+  const out = new Set<string>();
+  for (const origin of configuredOrigins(network, scope)) {
+    if (out.size >= limit) break;
+    out.add(origin);
+  }
+  for (const origin of scopeOrigins(nodes, scope, limit)) {
+    if (out.size >= limit) break;
+    out.add(origin);
+  }
+  return [...out];
+}
+
 /** 收集节点里某个网络范围的所有可探测源（去重） */
 function scopeOrigins(nodes: Node[], scope: NetworkScope, limit = MAX_PROBES): string[] {
   const origins = new Set<string>();
@@ -189,13 +219,17 @@ async function probeScopes(originSets: Record<NetworkScope, string[]>, online: b
  * 顺序与判定统一由 shared 的 ADDRESS_PRIORITY / detectNetworkEnv 提供（局域网 → 外网V4 → 外网V6 → 组网）。
  * 自动刷新遵循有效期与退避；仅用户手动「重测」、联网状态变化、地址配置变化可强制刷新。
  */
-export async function analyzeNetworkEnv(nodes: Node[], opts: { force?: boolean } = {}): Promise<void> {
+export async function analyzeNetworkEnv(
+  nodes: Node[],
+  opts: { force?: boolean; network?: Partial<NetworkAddresses> } = {},
+): Promise<void> {
   const online = typeof navigator === 'undefined' ? true : navigator.onLine;
+  const network = opts.network;
   const originSets: Record<NetworkScope, string[]> = {
-    lan: scopeOrigins(nodes, 'lan'),
-    public4: scopeOrigins(nodes, 'public4', MAX_PUBLIC4_PROBES),
-    public6: scopeOrigins(nodes, 'public6'),
-    mesh: scopeOrigins(nodes, 'mesh'),
+    lan: probeOrigins(nodes, 'lan', network),
+    public4: probeOrigins(nodes, 'public4', network, MAX_PUBLIC4_PROBES),
+    public6: probeOrigins(nodes, 'public6', network),
+    mesh: probeOrigins(nodes, 'mesh', network),
   };
   const key = `${online ? 1 : 0}|${ADDRESS_PRIORITY.map((s) => [...originSets[s]].sort().join(',')).join('|')}`;
   const now = Date.now();
@@ -226,15 +260,16 @@ export async function analyzeNetworkEnv(nodes: Node[], opts: { force?: boolean }
 /** 在应用根部调用：首屏分析 + 节点地址变化时重算 + 联网状态/可见性变化/按需定时刷新 */
 export function useNetworkMonitor(): void {
   const nodes = useAppStore((s) => s.nodes);
+  const network = useAppStore((s) => s.settings.network);
 
   useEffect(() => {
-    void analyzeNetworkEnv(nodes);
-  }, [nodes]);
+    void analyzeNetworkEnv(nodes, { network });
+  }, [nodes, network]);
 
   useEffect(() => {
     const recheck = (force = false) => {
-      const latest = useAppStore.getState().nodes;
-      void analyzeNetworkEnv(latest, { force });
+      const latest = useAppStore.getState();
+      void analyzeNetworkEnv(latest.nodes, { force, network: latest.settings.network });
     };
     // 联网状态切换属于明确的环境变化，允许立即重测
     const onOnline = () => recheck(true);

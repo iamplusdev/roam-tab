@@ -20,6 +20,17 @@ export type LegacyNetworkScope = 'public';
 /** 按网络范围保存的多地址表（每个范围最多一个地址） */
 export type NodeUrls = Partial<Record<NetworkScope, string>>;
 
+/** 设置中的网络配置：各网络范围下 NAS / 宿主机的访问基础地址（空串表示未配置） */
+export type NetworkAddresses = Record<NetworkScope, string>;
+
+/** 网络配置默认值（全部留空） */
+export const DEFAULT_NETWORK_ADDRESSES: NetworkAddresses = {
+  public4: '',
+  public6: '',
+  lan: '',
+  mesh: '',
+};
+
 /** 图标分组（首页的一页图标）：一个分组对应一组根级图标，可用滚轮切换 */
 export interface IconGroup {
   id: string;
@@ -213,6 +224,8 @@ export interface Settings {
     opacity: number;
     width: number;
   };
+  /** 网络配置：各网络范围的 NAS / 宿主机基础地址，用于网络检测与添加图标自动补全 */
+  network: NetworkAddresses;
   webdav?: WebDavSettings;
   sync: {
     intervalMs: number;
@@ -221,7 +234,7 @@ export interface Settings {
 
 /** 部分更新设置时的入参：嵌套字段可只传需要修改的键 */
 export type SettingsPatch = Partial<
-  Omit<Settings, 'search' | 'icons' | 'clock' | 'wallpaper' | 'sidebar' | 'sync' | 'webdav' | 'open'>
+  Omit<Settings, 'search' | 'icons' | 'clock' | 'wallpaper' | 'sidebar' | 'sync' | 'webdav' | 'open' | 'network'>
 > & {
   open?: Partial<Settings['open']>;
   search?: Partial<Settings['search']>;
@@ -229,6 +242,7 @@ export type SettingsPatch = Partial<
   clock?: Partial<Settings['clock']>;
   wallpaper?: Partial<Settings['wallpaper']>;
   sidebar?: Partial<Settings['sidebar']>;
+  network?: Partial<NetworkAddresses>;
   sync?: Partial<Settings['sync']>;
   webdav?: Partial<WebDavSettings>;
   webdavPassword?: string;
@@ -317,6 +331,7 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   wallpaper: { preset: 'snow', imageUrl: '', overlay: 5, blur: 0 },
   sidebar: { show: true, position: 'right', autoHide: false, opacity: 1, width: 56 },
+  network: { ...DEFAULT_NETWORK_ADDRESSES },
   sync: { intervalMs: 30_000 },
 };
 
@@ -451,6 +466,21 @@ export function sanitizeSettingsPatch(patch: SettingsPatch): SettingsPatch {
     }
   }
 
+  if (out.network !== undefined) {
+    if (out.network && typeof out.network === 'object' && !Array.isArray(out.network)) {
+      const source = out.network as Record<string, unknown>;
+      const next: Partial<NetworkAddresses> = {};
+      for (const scope of NETWORK_SCOPES) {
+        if (scope in source && typeof source[scope] === 'string') {
+          next[scope] = (source[scope] as string).trim().slice(0, 300);
+        }
+      }
+      out.network = next;
+    } else {
+      delete out.network;
+    }
+  }
+
   if (out.sync && typeof out.sync.intervalMs === 'number' && Number.isFinite(out.sync.intervalMs)) {
     out.sync = { ...out.sync, intervalMs: clamp(Math.round(out.sync.intervalMs), 10_000, 3_600_000) };
   }
@@ -517,6 +547,11 @@ export function mergeSettings(current: Settings, rawPatch: SettingsPatch): Setti
     clock: { ...current.clock, ...obj<Settings['clock']>(patch.clock) },
     wallpaper: { ...current.wallpaper, ...obj<Settings['wallpaper']>(patch.wallpaper) },
     sidebar: { ...current.sidebar, ...obj<Settings['sidebar']>(patch.sidebar) },
+    network: {
+      ...DEFAULT_NETWORK_ADDRESSES,
+      ...(current.network ?? {}),
+      ...obj<Partial<NetworkAddresses>>(patch.network),
+    },
     sync: { ...current.sync, ...obj<Settings['sync']>(patch.sync) },
   };
 
@@ -695,6 +730,82 @@ export function resolveNodeAddresses(
  * 环境判定、探测顺序、地址选择、菜单展示共用这一份顺序，避免各处策略漂移。
  */
 export const ADDRESS_PRIORITY: NetworkScope[] = ['lan', 'public4', 'public6', 'mesh'];
+
+/**
+ * 归一化网络配置中的基础访问地址：
+ * - 缺少协议时按范围补全（外网默认 https://，局域网 / 组网默认 http://）；
+ * - 裸 IPv6 地址自动补方括号；
+ * - 去掉根路径末尾斜杠，非法地址返回 null。
+ */
+export function normalizeNetworkBase(raw: string, scope: NetworkScope): string | null {
+  let text = raw.trim();
+  if (!text) return null;
+  if (!/^[a-zA-Z][a-zA-Z\d+.-]*:\/\//.test(text) && !text.startsWith('//')) {
+    const slash = text.indexOf('/');
+    const authority = slash === -1 ? text : text.slice(0, slash);
+    const tail = slash === -1 ? '' : text.slice(slash);
+    const colons = (authority.match(/:/g) ?? []).length;
+    // 至少两个冒号视为裸 IPv6 字面量（host:port 只有一个冒号，不包裹）
+    if (colons >= 2 && !authority.startsWith('[')) text = `[${authority}]${tail}`;
+  }
+  const normalized = normalizeLinkUrl(text, scope);
+  if (!normalized) return null;
+  try {
+    const u = new URL(normalized);
+    if (u.pathname === '/' && !u.search && !u.hash) return normalized.replace(/\/$/, '');
+  } catch {
+    return null;
+  }
+  return normalized;
+}
+
+/** 读取某网络范围配置的基础地址（归一化后），未配置或非法时返回空串 */
+export function configuredNetworkBase(
+  network: Partial<NetworkAddresses> | null | undefined,
+  scope: NetworkScope,
+): string {
+  const raw = network?.[scope];
+  if (typeof raw !== 'string' || !raw.trim()) return '';
+  return normalizeNetworkBase(raw, scope) ?? '';
+}
+
+/** 默认选择范围时的优先级：局域网 → 组网 → 外网V4 → 外网V6 */
+const CONFIGURED_SCOPE_ORDER: readonly NetworkScope[] = ['lan', 'mesh', 'public4', 'public6'];
+
+/** 找出第一个已配置的网络范围；全部未配置时返回 null */
+export function firstConfiguredScope(
+  network: Partial<NetworkAddresses> | null | undefined,
+): NetworkScope | null {
+  for (const scope of CONFIGURED_SCOPE_ORDER) {
+    if (configuredNetworkBase(network, scope)) return scope;
+  }
+  return null;
+}
+
+/** 是否填写了任意网络配置地址 */
+export function hasNetworkConfig(network: Partial<NetworkAddresses> | null | undefined): boolean {
+  return firstConfiguredScope(network) !== null;
+}
+
+/**
+ * 用网络配置的基础地址与容器已发布端口生成访问地址：
+ * - 基础地址已带端口或路径（反代场景）时原样返回，由用户继续补充；
+ * - 端口为协议默认端口（http 80 / https 443）时省略；
+ * - 未提供端口时只返回基础地址，剩余部分由用户手动补充。
+ */
+export function containerAddress(baseRaw: string, scope: NetworkScope, port?: number): string {
+  const base = normalizeNetworkBase(baseRaw, scope);
+  if (!base || !port) return base ?? '';
+  try {
+    const u = new URL(base);
+    if (u.port || (u.pathname && u.pathname !== '/') || u.search || u.hash) return base;
+    const defaultPort = u.protocol === 'https:' ? 443 : 80;
+    if (port === defaultPort) return base;
+    return `${base}:${port}`;
+  } catch {
+    return base;
+  }
+}
 /** 环境判定顺序与地址优先级保持一致 */
 export const NETWORK_ENV_PRIORITY: readonly NetworkScope[] = ADDRESS_PRIORITY;
 

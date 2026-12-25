@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import {
+  configuredNetworkBase,
+  containerAddress,
+  firstConfiguredScope,
   normalizeLinkUrl,
   type Discovery,
   type IconType,
@@ -20,6 +23,11 @@ const INPUT =
   'mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-[15px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-accent focus:ring-4 focus:ring-accent-ring sm:text-sm';
 const LABEL = 'block text-[13px] font-medium text-slate-600';
 
+function publishedPort(d: Discovery): number | undefined {
+  const tcp = d.ports.find((p) => p.type === 'tcp' && p.public);
+  return (tcp ?? d.ports.find((p) => p.public))?.public;
+}
+
 function portLabel(d: Discovery): string {
   if (!d.ports.length) return '无端口';
   return d.ports
@@ -34,6 +42,9 @@ export function PinDialog({ discovery, onClose }: Props) {
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
   const [scope, setScope] = useState<NetworkScope>('public4');
+  // 当前地址是否由网络配置自动生成（切到未配置的范围且用户没改过时清空）
+  const [autoUrl, setAutoUrl] = useState(false);
+  const network = useAppStore((s) => s.settings.network);
   const [iconType, setIconType] = useState<IconType>('builtin');
   const [iconName, setIconName] = useState('');
   const [iconUrl, setIconUrl] = useState('');
@@ -47,8 +58,12 @@ export function PinDialog({ discovery, onClose }: Props) {
     setFormError(null);
     setUrlInvalid(false);
     setName(discovery.name);
-    setUrl('');
-    setScope('public4');
+    const net = useAppStore.getState().settings.network;
+    const preferred = firstConfiguredScope(net);
+    const base = preferred ? configuredNetworkBase(net, preferred) : '';
+    setScope(preferred ?? 'public4');
+    setUrl(preferred && base ? containerAddress(base, preferred, publishedPort(discovery)) : '');
+    setAutoUrl(Boolean(preferred && base));
     setIconType('builtin');
     setIconName('');
     setIconUrl('');
@@ -57,6 +72,21 @@ export function PinDialog({ discovery, onClose }: Props) {
   if (!discovery) return null;
 
   const previewUrl = normalizeLinkUrl(url, scope) ?? undefined;
+  const configuredBase = configuredNetworkBase(network, scope);
+
+  const changeScope = (next: NetworkScope) => {
+    setScope(next);
+    setUrlInvalid(false);
+    setFormError(null);
+    const base = configuredNetworkBase(useAppStore.getState().settings.network, next);
+    if (base) {
+      setUrl(containerAddress(base, next, publishedPort(discovery)));
+      setAutoUrl(true);
+    } else if (autoUrl) {
+      setUrl('');
+      setAutoUrl(false);
+    }
+  };
 
   const submit = async () => {
     if (saving) return;
@@ -125,18 +155,22 @@ export function PinDialog({ discovery, onClose }: Props) {
 
           <AddressScopeField
             scope={scope}
-            onScopeChange={(next) => {
-              setScope(next);
-              setUrlInvalid(false);
-              setFormError(null);
-            }}
+            onScopeChange={changeScope}
             url={url}
             onUrlChange={(next) => {
               setUrl(next);
+              setAutoUrl(false);
               setUrlInvalid(false);
               setFormError(null);
             }}
             invalid={urlInvalid}
+            configuredBase={configuredBase}
+            onUseConfiguredBase={(base) => {
+              setUrl(containerAddress(base, scope, publishedPort(discovery)));
+              setAutoUrl(true);
+              setUrlInvalid(false);
+              setFormError(null);
+            }}
           />
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -176,7 +210,9 @@ export function PinDialog({ discovery, onClose }: Props) {
             )}
           </div>
           <p className="mt-2 text-[11px] leading-relaxed text-slate-400">
-            反代路径由你的 NAS 规则决定，请填写完整可访问地址；未写协议时会按所选网络范围自动补全。
+            {configuredBase
+              ? '已按设置 → 网络配置填入基础地址与容器端口，补充端口或反代路径即可；未写协议时会按所选网络范围自动补全。'
+              : '反代路径由你的 NAS 规则决定，请填写完整可访问地址；未写协议时会按所选网络范围自动补全。可在设置 → 网络配置中预填各网络地址。'}
           </p>
         </div>
 
