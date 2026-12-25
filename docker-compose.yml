@@ -2,8 +2,8 @@ services:
   roamtab:
     build: .
     # 默认本地构建；部署已发布版本时可指定：
-    #   ROAMTAB_IMAGE=iamplusdev/roam-tab:v0.3.2 docker compose pull roamtab && docker compose up -d --no-build
-    #   （也可使用 GHCR：ghcr.io/iamplusdev/roam-tab:v0.3.2）
+    #   ROAMTAB_IMAGE=iamplusdev/roam-tab:v0.3.3 docker compose pull roamtab && docker compose up -d --no-build
+    #   （也可使用 GHCR：ghcr.io/iamplusdev/roam-tab:v0.3.3）
     image: ${ROAMTAB_IMAGE:-roamtab:local}
     container_name: roamtab
     restart: unless-stopped

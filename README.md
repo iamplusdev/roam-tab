@@ -2,7 +2,7 @@
 
 Docker 部署的自托管起始页：聚合搜索、图标管理、文件夹拖拽、Docker 容器扫描、WebDAV 多端同步。
 
-> 当前进度：**v0.3.2** —— 阶段 1–5 功能完成，并补齐本地账号与按账号数据隔离、管理员账号管理、浏览器书签导入、首次使用引导、Docker Hub / GHCR 多架构镜像发布与健康检查、单容器 `docker run` 部署（可选只读代理或直连 Docker Socket 容器扫描），以及 ESLint / 服务端单测覆盖率 / Dependabot 工程闭环。
+> 当前进度：**v0.3.3** —— 阶段 1–5 功能完成，并补齐本地账号与按账号数据隔离、管理员账号管理、浏览器书签导入、首次使用引导、Docker Hub / GHCR 多架构镜像发布与健康检查、单容器 `docker run` 部署（可选只读代理或直连 Docker Socket 容器扫描，支持发现结果多选批量添加为图标），以及 ESLint / 服务端单测覆盖率 / Dependabot 工程闭环。
 
 ## 键盘操作与可访问性
 
@@ -294,8 +294,8 @@ CI/CD 分两部分：
 
 ```bash
 # 用发布镜像运行（不本地构建），Docker Hub 与 GHCR 任选其一
-export ROAMTAB_IMAGE=iamplusdev/roam-tab:v0.3.2
-# 或：export ROAMTAB_IMAGE=ghcr.io/iamplusdev/roam-tab:v0.3.2
+export ROAMTAB_IMAGE=iamplusdev/roam-tab:v0.3.3
+# 或：export ROAMTAB_IMAGE=ghcr.io/iamplusdev/roam-tab:v0.3.3
 docker compose pull roamtab
 docker compose up -d --no-build
 ```
