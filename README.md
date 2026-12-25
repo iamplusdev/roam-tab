@@ -165,6 +165,16 @@ docker run -d --name roamtab \
   ```
 
   其它变量（`ROAMTAB_ACCOUNTS`、`ROAMTAB_ALLOWED_ORIGINS`、`ROAMTAB_BASE_PATH` 等）见下方「关键环境变量」。
+- **使用宿主机其他端口**：端口映射格式是 `-p <宿主机端口>:<容器端口>`，容器内固定监听 `3001`，只需改冒号左侧，例如 `-p 8080:3001` 后访问 `http://<宿主机IP>:8080`；Compose 则设置 `ROAMTAB_PORT=8080`（映射右侧仍为 3001）。不要只改 `-e PORT=...` 而不同步右侧映射；应用内页面、API 与健康检查都跟随当前访问地址，不依赖固定端口。
+
+  如果映射后仍无法访问，按以下顺序排查：
+
+  1. `docker port roamtab` 确认映射存在（应输出 `3001/tcp -> 0.0.0.0:8080`）。修改端口后必须删除并重建容器（`docker rm -f roamtab` 后重新 `docker run`，或 `docker compose up -d`），直接 `docker start` 旧容器或只改 compose 文件不会更新端口映射。
+  2. 在宿主机执行 `curl -I http://127.0.0.1:<端口>/api/health`，返回 `200` 说明应用正常，问题在网络 / 浏览器侧；若失败查看 `docker logs --tail 50 roamtab` 与 `docker ps` 中的健康状态。
+  3. 确认宿主机端口未被其他程序占用：Linux 用 `ss -lntp | grep :<端口>`，Windows 用 `netstat -ano | findstr :<端口>`；被占用时换一个端口或停掉占用进程。
+  4. 从局域网其他设备访问时，确认映射没有写成 `-p 127.0.0.1:8080:3001`（那样只有本机能连），并放行宿主机防火墙；访问 `http://<宿主机局域网IP>:<端口>`。
+  5. 前面还有反向代理时，若保存等写操作返回 403「跨源写操作被拒绝」，把浏览器地址栏的完整来源（含端口）加入 `ROAMTAB_ALLOWED_ORIGINS`。
+  6. 如果该地址端口以前运行过其他带 Service Worker 的应用，旧缓存可能拦截页面：在浏览器开发者工具中注销该来源的 Service Worker（或清除站点数据 / 换一个端口）后重试。
 - **容器扫描（可选）**：单容器默认不包含 `docker-socket-proxy`，容器扫描会自动禁用，其余功能不受影响。想保留容器扫描时，只需额外启动一个只读代理容器，并让应用通过 `ROAMTAB_DOCKER_PROXY_URL` 指向它：
 
   ```bash

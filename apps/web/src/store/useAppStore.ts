@@ -52,6 +52,8 @@ interface AppState {
   getEngine: () => SearchEngine;
   scanContainers: (refresh?: boolean) => Promise<void>;
   pinDiscovery: (id: string, input: PinInput) => Promise<boolean>;
+  /** 批量固定发现项（逐个提交，全部完成后统一刷新一次节点列表） */
+  pinDiscoveries: (items: Array<{ id: string; input: PinInput }>) => Promise<{ ok: number; failed: number; error: string | null }>;
   refreshSync: () => Promise<void>;
   syncNow: () => Promise<void>;
   loadConflicts: () => Promise<void>;
@@ -364,6 +366,24 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ error: errMsg(err, '固定失败') });
       return false;
     }
+  },
+
+  pinDiscoveries: async (items) => {
+    let ok = 0;
+    let failed = 0;
+    let lastError: string | null = null;
+    for (const item of items) {
+      try {
+        await api.pinDiscovery(item.id, item.input);
+        ok += 1;
+      } catch (err) {
+        failed += 1;
+        lastError = errMsg(err, '固定失败');
+      }
+    }
+    if (ok > 0) await get().load({ silent: true });
+    set({ error: failed > 0 ? lastError : null });
+    return { ok, failed, error: lastError };
   },
 
   refreshSync: async () => {

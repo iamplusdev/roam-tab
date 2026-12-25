@@ -32,6 +32,8 @@ docker run -d --name roamtab \
 
 打开 `http://localhost:3001` 即可使用。
 
+> **更换宿主机端口**：只改 `-p` 左侧即可，例如 `-p 8080:3001` 后访问 `http://localhost:8080`，容器内始终监听 3001；Compose 设 `ROAMTAB_PORT=8080`。修改端口映射后需要删除并重建容器（`docker rm -f roamtab` 后重新 `docker run`）才会生效，不要只改 `PORT` 环境变量；若映射后仍无法访问，先执行 `docker port roamtab` 与 `curl -I http://127.0.0.1:8080/api/health` 排查，完整步骤见 [GitHub README](https://github.com/iamplusdev/roam-tab#readme)。
+
 > 单容器镜像只包含应用本体。如果需要「容器发现」扫描本机 Docker 容器，可以：① 使用下方 Compose（会同时启动只读的 `docker-socket-proxy` 代理）；② 仍用 `docker run`，另外启动一个只读代理容器：
 >
 > ```bash

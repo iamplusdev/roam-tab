@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Discovery } from '@roamtab/shared';
-import { RefreshCw, Container, Plus, AlertCircle, CheckCircle2, ShieldCheck } from 'lucide-react';
+import { RefreshCw, Container, Plus, AlertCircle, CheckCircle2, ShieldCheck, ListPlus } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import { PinDialog } from './PinDialog';
+import { PinBatchDialog } from './PinBatchDialog';
 
 function portText(p: Discovery['ports'][number]): string {
   return p.public ? `${p.public} → ${p.private}/${p.type}` : `${p.private}/${p.type}（未发布）`;
@@ -12,6 +13,9 @@ function portText(p: Discovery['ports'][number]): string {
 export function DockerDiscovery() {
   const { scan, scanning, scanContainers, nodes } = useAppStore();
   const [pinning, setPinning] = useState<Discovery | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [batchTargets, setBatchTargets] = useState<Discovery[] | null>(null);
+  const selectAllRef = useRef<HTMLInputElement>(null);
 
   // 已固定的容器 ID 集合（iconRef = docker:<id>）
   const pinnedIds = useMemo(
@@ -24,8 +28,49 @@ export function DockerDiscovery() {
     void scanContainers(false);
   }, [scanContainers]);
 
-  const items = scan?.items ?? [];
+  const items = useMemo(() => scan?.items ?? [], [scan]);
   const degraded = Boolean(scan && !scan.ok && scan.error);
+  const selectableItems = useMemo(() => items.filter((d) => !pinnedIds.has(d.containerId)), [items, pinnedIds]);
+
+  // 清理已不存在或已固定的选中项（扫描刷新、固定完成后自动收敛）
+  useEffect(() => {
+    setSelected((prev) => {
+      if (prev.size === 0) return prev;
+      const next = new Set([...prev].filter((id) => selectableItems.some((d) => d.containerId === id)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [selectableItems]);
+
+  const selectedCount = selected.size;
+  const allSelected = selectableItems.length > 0 && selectableItems.every((d) => selected.has(d.containerId));
+  const someSelected = selectedCount > 0 && !allSelected;
+
+  useEffect(() => {
+    if (selectAllRef.current) selectAllRef.current.indeterminate = someSelected;
+  }, [someSelected]);
+
+  const toggleSelect = (id: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleAll = () => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (allSelected) selectableItems.forEach((d) => next.delete(d.containerId));
+      else selectableItems.forEach((d) => next.add(d.containerId));
+      return next;
+    });
+  };
+
+  const openBatch = () => {
+    const targets = items.filter((d) => selected.has(d.containerId) && !pinnedIds.has(d.containerId));
+    if (targets.length > 0) setBatchTargets(targets);
+  };
 
   return (
     <>
@@ -36,7 +81,7 @@ export function DockerDiscovery() {
               <Container size={16} className="text-accent" /> Docker 容器发现
             </h3>
             <p className="mt-1 text-xs leading-relaxed text-slate-500">
-              通过只读代理或显式启用的本机 Docker Socket 读取运行中的容器名称与端口，不会读取环境变量、挂载卷或镜像历史。发现的服务可一键固定为图标。
+              通过只读代理或显式启用的本机 Docker Socket 读取运行中的容器名称与端口，不会读取环境变量、挂载卷或镜像历史。发现的服务可一键固定，也可勾选多个批量添加为图标。
             </p>
           </div>
           <button
@@ -76,15 +121,40 @@ export function DockerDiscovery() {
         <div className="mt-4 rounded-xl bg-slate-50 px-3.5 py-2.5 text-[11px] leading-relaxed text-slate-500">
           <span className="flex items-start gap-2">
             <ShieldCheck size={14} className="mt-0.5 shrink-0 text-emerald-600" />
-            固定图标时可选择地址类型（外网 / 局域网 / 组网），自动补全协议并保存；同一容器重复固定会被跳过。
+            固定图标时可选择地址类型（外网 / 局域网 / 组网），自动补全协议并保存；勾选多个容器可批量添加，默认按当前访问主机与已发布端口生成地址并支持逐条修改；同一容器重复固定会被跳过。
           </span>
         </div>
       </section>
 
       <section className="rounded-[18px] border border-slate-200/70 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_10px_28px_-24px_rgba(15,23,42,0.3)] sm:rounded-2xl sm:p-5">
-        <div className="mb-3 flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-slate-800">发现的服务</h3>
-          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-500">{items.length} 个容器</span>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h3 className="text-sm font-semibold text-slate-800">发现的服务</h3>
+            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-500">{items.length} 个容器</span>
+          </div>
+          {selectableItems.length > 0 && (
+            <div className="flex items-center gap-2.5">
+              <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-500 select-none">
+                <input
+                  ref={selectAllRef}
+                  type="checkbox"
+                  checked={allSelected}
+                  onChange={toggleAll}
+                  className="h-3.5 w-3.5 cursor-pointer [accent-color:var(--accent)]"
+                />
+                全选
+              </label>
+              <button
+                type="button"
+                onClick={openBatch}
+                disabled={selectedCount === 0}
+                className="flex items-center gap-1.5 rounded-xl bg-accent px-3 py-1.5 text-xs font-medium text-white shadow-sm transition hover:brightness-110 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
+              >
+                <ListPlus size={13} />
+                批量添加{selectedCount > 0 ? ` (${selectedCount})` : ''}
+              </button>
+            </div>
+          )}
         </div>
 
         {items.length === 0 ? (
@@ -109,26 +179,39 @@ export function DockerDiscovery() {
                   key={d.containerId}
                   className="flex items-center gap-3 rounded-xl border border-slate-200/80 bg-white px-3.5 py-3 transition hover:border-slate-300/80 hover:bg-slate-50/60"
                 >
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-600 ring-1 ring-sky-100">
-                    <Container size={17} strokeWidth={1.8} />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-medium text-slate-800">{d.name}</div>
-                    <div className="mt-1 flex flex-wrap gap-1.5">
-                      {d.ports.length === 0 ? (
-                        <span className="text-[11px] text-slate-400">无发布端口</span>
-                      ) : (
-                        d.ports.map((p, i) => (
-                          <span
-                            key={`${p.private}-${p.type}-${p.public ?? 'none'}-${i}`}
-                            className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-600"
-                          >
-                            {portText(p)}
-                          </span>
-                        ))
-                      )}
+                  <label
+                    className={`flex min-w-0 flex-1 items-center gap-3 ${pinned ? 'cursor-default' : 'cursor-pointer'}`}
+                    title={pinned ? '已固定为图标' : selected.has(d.containerId) ? '取消选择' : '选择用于批量添加'}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={pinned || selected.has(d.containerId)}
+                      disabled={pinned}
+                      onChange={() => toggleSelect(d.containerId)}
+                      aria-label={`选择容器 ${d.name}`}
+                      className="h-4 w-4 shrink-0 cursor-pointer [accent-color:var(--accent)] disabled:cursor-default disabled:opacity-60"
+                    />
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-600 ring-1 ring-sky-100">
+                      <Container size={17} strokeWidth={1.8} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm font-medium text-slate-800">{d.name}</div>
+                      <div className="mt-1 flex flex-wrap gap-1.5">
+                        {d.ports.length === 0 ? (
+                          <span className="text-[11px] text-slate-400">无发布端口</span>
+                        ) : (
+                          d.ports.map((p, i) => (
+                            <span
+                              key={`${p.private}-${p.type}-${p.public ?? 'none'}-${i}`}
+                              className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-600"
+                            >
+                              {portText(p)}
+                            </span>
+                          ))
+                        )}
+                      </div>
                     </div>
-                  </div>
+                  </label>
                   <button
                     type="button"
                     onClick={() => setPinning(d)}
@@ -158,6 +241,7 @@ export function DockerDiscovery() {
       </section>
 
       <PinDialog discovery={pinning} onClose={() => setPinning(null)} />
+      <PinBatchDialog discoveries={batchTargets} onClose={() => setBatchTargets(null)} />
     </>
   );
 }

@@ -271,4 +271,66 @@ test.describe('RoamTab 核心链路', () => {
     expect(nodes.some((n) => n.url?.startsWith('javascript:'))).toBe(false);
     expect(nodes.filter((n) => n.url === 'https://bookmark-a.example.com/')).toHaveLength(1);
   });
+
+  test('容器发现：勾选多个容器批量添加为图标，默认地址按主机与已发布端口生成', async ({ page }) => {
+    const now = Date.now();
+    const captured: Array<{ id: string; body: Record<string, unknown> }> = [];
+    const scan = {
+      ok: true,
+      discoveredAt: now,
+      items: [
+        { containerId: 'c-nextcloud', name: 'nextcloud', ports: [{ private: 80, public: 8080, type: 'tcp' }], discoveredAt: now },
+        { containerId: 'c-jellyfin', name: 'jellyfin', ports: [{ private: 8096, public: 8096, type: 'tcp' }], discoveredAt: now },
+        { containerId: 'c-db', name: 'internal-db', ports: [{ private: 5432, type: 'tcp' }], discoveredAt: now },
+      ],
+    };
+    await page.route('**/api/scan/containers**', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(scan) }),
+    );
+    await page.route('**/api/discoveries/*/pin', async (route) => {
+      const req = route.request();
+      const parts = new URL(req.url()).pathname.split('/');
+      const id = decodeURIComponent(parts[parts.length - 2] ?? '');
+      captured.push({ id, body: req.postDataJSON() as Record<string, unknown> });
+      await route.fulfill({
+        status: 201,
+        contentType: 'application/json',
+        body: JSON.stringify({ id: `tmp-${id}`, name: id, type: 'link', url: 'https://example.com' }),
+      });
+    });
+
+    await page.goto('/#dock');
+    await expect(page.getByRole('heading', { name: 'Docker 容器发现' })).toBeVisible();
+    await expect(page.getByText('3 个容器')).toBeVisible();
+
+    // 未发布端口的容器也能选中，但进入批量弹窗后需要手动填写地址
+    await page.getByLabel('选择容器 nextcloud').check();
+    await page.getByLabel('选择容器 jellyfin').check();
+    await page.getByLabel('选择容器 internal-db').check();
+    await expect(page.getByRole('button', { name: '批量添加 (3)' })).toBeEnabled();
+
+    // 取消勾选无发布端口的容器后批量添加 2 个
+    await page.getByLabel('选择容器 internal-db').uncheck();
+    await expect(page.getByRole('button', { name: '批量添加 (2)' })).toBeVisible();
+    await page.getByRole('button', { name: '批量添加 (2)' }).click();
+
+    await expect(page.getByRole('heading', { name: '批量添加为图标' })).toBeVisible();
+    const ncUrl = page.getByLabel('nextcloud 访问地址');
+    const jfUrl = page.getByLabel('jellyfin 访问地址');
+    await expect(ncUrl).toHaveValue('http://127.0.0.1:8080');
+    await expect(jfUrl).toHaveValue('http://127.0.0.1:8096');
+
+    // 手动修改其中一条地址，另一条保持自动生成
+    await ncUrl.fill('https://cloud.example.com');
+    await page.getByRole('button', { name: '添加 2 个图标' }).click();
+
+    await expect(page.getByRole('heading', { name: '批量添加为图标' })).toHaveCount(0);
+    expect(captured).toHaveLength(2);
+    const byId = new Map(captured.map((c) => [c.id, c.body]));
+    expect(byId.get('c-nextcloud')?.url).toBe('https://cloud.example.com');
+    expect(byId.get('c-jellyfin')?.url).toBe('http://127.0.0.1:8096');
+    expect(byId.get('c-jellyfin')?.name).toBe('jellyfin');
+    expect(byId.get('c-jellyfin')?.iconType).toBe('builtin');
+    expect(byId.get('c-jellyfin')?.network).toBe('lan');
+  });
 });
