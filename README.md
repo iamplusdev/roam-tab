@@ -165,7 +165,35 @@ docker run -d --name roamtab \
   ```
 
   其它变量（`ROAMTAB_ACCOUNTS`、`ROAMTAB_ALLOWED_ORIGINS`、`ROAMTAB_BASE_PATH` 等）见下方「关键环境变量」。
-- **容器扫描**：单容器方式不包含 `docker-socket-proxy`，容器扫描会自动禁用，其余功能不受影响；需要扫描本机容器请使用下方 Compose 部署。
+- **容器扫描（可选）**：单容器默认不包含 `docker-socket-proxy`，容器扫描会自动禁用，其余功能不受影响。想保留容器扫描时，只需额外启动一个只读代理容器，并让应用通过 `ROAMTAB_DOCKER_PROXY_URL` 指向它：
+
+  ```bash
+  # 1. 创建专用网络（默认 bridge 下容器名无法互相解析，必须使用自定义网络）
+  docker network create roamtab-net
+
+  # 2. 启动极简只读代理：仅放行 GET /containers/json，不映射任何主机端口，docker.sock 只读挂载
+  #    无需构建镜像：用官方 node 镜像直接运行仓库里的 docker-proxy/server.mjs
+  #    （在仓库根目录执行；也可把 server.mjs 拷到任意目录后把挂载源改成该路径）
+  docker run -d --name roamtab-docker-proxy --network roamtab-net \
+    --restart unless-stopped --read-only \
+    -v /var/run/docker.sock:/var/run/docker.sock:ro \
+    -v "$PWD/docker-proxy/server.mjs:/app/server.mjs:ro" \
+    -w /app -e PROXY_PORT=2375 \
+    node:22-slim node server.mjs
+  #    也可以本地构建后运行：docker build -t roamtab-docker-proxy ./docker-proxy
+  #    docker run -d --name roamtab-docker-proxy --network roamtab-net --restart unless-stopped \
+  #      --read-only -v /var/run/docker.sock:/var/run/docker.sock:ro roamtab-docker-proxy
+
+  # 3. 启动应用并指向代理（其余参数与上面的单容器命令一致）
+  docker run -d --name roamtab --network roamtab-net \
+    -p 3001:3001 \
+    -v roamtab-data:/app/data \
+    -e ROAMTAB_DOCKER_PROXY_URL=http://roamtab-docker-proxy:2375 \
+    --restart unless-stopped \
+    iamplusdev/roam-tab:latest
+  ```
+
+  访问 `http://localhost:3001` 后，在「发现」（容器扫描）面板点扫描即可；也可用 `curl "http://localhost:3001/api/scan/containers?refresh=1"` 验证，应返回 `"ok":true` 及运行中的容器列表。若 Docker Socket 路径不是 `/var/run/docker.sock`（如 rootless 或 NAS 自定义路径），修改代理的挂载源即可；代理不映射主机端口，只能从 `roamtab-net` 内部访问。如果不想维护代理容器，直接用下方 Compose 部署即可。
 
 ## Docker Compose 部署（含容器扫描）
 

@@ -32,7 +32,23 @@ docker run -d --name roamtab \
 
 打开 `http://localhost:3001` 即可使用。
 
-> 单容器镜像只包含应用本体。如果需要「容器发现」扫描本机 Docker 容器，请使用下方 Compose（会同时启动只读的 `docker-socket-proxy` 代理）。
+> 单容器镜像只包含应用本体。如果需要「容器发现」扫描本机 Docker 容器，可以：① 使用下方 Compose（会同时启动只读的 `docker-socket-proxy` 代理）；② 仍用 `docker run`，另外启动一个只读代理容器：
+>
+> ```bash
+> docker network create roamtab-net
+> # 代理脚本来自仓库 docker-proxy/server.mjs（也可本地 docker build -t roamtab-docker-proxy ./docker-proxy）
+> docker run -d --name roamtab-docker-proxy --network roamtab-net --restart unless-stopped --read-only \
+>   -v /var/run/docker.sock:/var/run/docker.sock:ro \
+>   -v "$PWD/docker-proxy/server.mjs:/app/server.mjs:ro" -w /app -e PROXY_PORT=2375 \
+>   node:22-slim node server.mjs
+> # 应用容器额外加入同一网络并配置 ROAMTAB_DOCKER_PROXY_URL
+> docker run -d --name roamtab --network roamtab-net \
+>   -p 3001:3001 -v roamtab-data:/app/data \
+>   -e ROAMTAB_DOCKER_PROXY_URL=http://roamtab-docker-proxy:2375 \
+>   --restart unless-stopped iamplusdev/roam-tab:latest
+> ```
+>
+> 代理仅放行 `GET /containers/json`、不映射主机端口；完整说明见 [GitHub README](https://github.com/iamplusdev/roam-tab#readme)。
 
 ### Docker Compose（含容器扫描）
 
