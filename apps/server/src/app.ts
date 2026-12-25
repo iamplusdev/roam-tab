@@ -8,7 +8,7 @@ import { createDb } from './db/index.js';
 import { applyMigrations } from './db/apply-migrations.js';
 import { HlcGenerator } from './hlc.js';
 import { NodeService } from './services/node-service.js';
-import { ScanService } from './services/scan-service.js';
+import { ScanService, scanEndpointFromEnv } from './services/scan-service.js';
 import { SyncService } from './services/sync-service.js';
 import { registerApi } from './routes/api.js';
 import { seedIfEmpty, seedWorkspace } from './seed.js';
@@ -114,7 +114,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     return service;
   };
 
-  const scanService = new ScanService(db, process.env.ROAMTAB_DOCKER_PROXY_URL ?? null);
+  const scanService = new ScanService(db, scanEndpointFromEnv());
   const events = new RealtimeBus();
   const syncServices = new Map<string, SyncService>();
   const syncFor = (ownerId: string): SyncService => {

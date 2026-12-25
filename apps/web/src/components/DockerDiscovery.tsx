@@ -36,7 +36,7 @@ export function DockerDiscovery() {
               <Container size={16} className="text-accent" /> Docker 容器发现
             </h3>
             <p className="mt-1 text-xs leading-relaxed text-slate-500">
-              通过只读代理读取运行中的容器名称与端口，不会读取环境变量、挂载卷或镜像历史。发现的服务可一键固定为图标。
+              通过只读代理或显式启用的本机 Docker Socket 读取运行中的容器名称与端口，不会读取环境变量、挂载卷或镜像历史。发现的服务可一键固定为图标。
             </p>
           </div>
           <button
@@ -53,7 +53,7 @@ export function DockerDiscovery() {
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-slate-500">
           <span className="flex items-center gap-1.5">
             <span className={`h-1.5 w-1.5 rounded-full ${degraded ? 'bg-amber-400' : scan?.ok ? 'bg-emerald-500' : 'bg-slate-300'}`} />
-            {degraded ? '只读代理未连接' : scan?.ok ? '只读代理已连接' : '等待扫描'}
+            {degraded ? '容器扫描不可用' : scan?.ok ? '容器扫描已连接' : '等待扫描'}
           </span>
           <span>
             {scan?.discoveredAt ? `上次扫描：${new Date(scan.discoveredAt).toLocaleString()}` : '尚未扫描'}
@@ -64,9 +64,11 @@ export function DockerDiscovery() {
           <div className="mt-3 flex items-start gap-2 rounded-xl bg-amber-50 px-3 py-2.5 text-xs leading-relaxed text-amber-800 ring-1 ring-amber-100">
             <AlertCircle size={15} className="mt-0.5 shrink-0" />
             <span>
-              {scan?.error}。扫描不可用不影响图标与同步等其它功能；在 Docker 部署环境下请确认已配置
+              {scan?.error}。扫描不可用不影响图标与同步等其它功能；Docker 部署可配置
               <code className="mx-1 rounded bg-amber-100 px-1 py-0.5 font-mono text-[10px]">ROAMTAB_DOCKER_PROXY_URL</code>
-              并启动只读代理。
+              配合只读代理（推荐），或显式设置
+              <code className="mx-1 rounded bg-amber-100 px-1 py-0.5 font-mono text-[10px]">ROAMTAB_DOCKER_SOCKET</code>
+              直接挂载 Docker Socket（相当于授予容器宿主机控制权，风险自负）。
             </span>
           </div>
         )}

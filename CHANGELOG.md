@@ -4,9 +4,13 @@
 
 ## [Unreleased]
 
+### 新增
+
+- **容器扫描直连 Docker Socket（默认关闭，高风险可选）**：新增环境变量 `ROAMTAB_DOCKER_SOCKET`，显式设置后 `ScanService` 通过本机 Docker Unix Socket 直接请求 `GET /containers/json`，无需额外代理容器（同时配置时优先于 `ROAMTAB_DOCKER_PROXY_URL`，支持 `unix://` 前缀）。该方式等于把宿主机 Docker 控制权交给容器（`:ro` 挂载不限制 API 调用），README / Docker Hub 说明与前端扫描面板均已标注风险，推荐仍使用只读代理；新增 `scan-service` 15 项单测并纳入覆盖率统计。
+
 ### 文档
 
-- README 新增「单容器 Docker 部署（docker run）」章节：完整启动命令、健康检查、数据持久化与升级重建步骤、宿主机目录挂载、可选环境变量及容器扫描说明；补充通过自定义网络 + 只读 `docker-proxy` 代理在 `docker run` 方式下启用容器扫描的完整命令（同步到 `README.dockerhub.md`）。
+- README 新增「单容器 Docker 部署（docker run）」章节：完整启动命令、健康检查、数据持久化与升级重建步骤、宿主机目录挂载、可选环境变量及容器扫描说明；补充通过自定义网络 + 只读 `docker-proxy` 代理在 `docker run` 方式下启用容器扫描的完整命令，以及直接挂载 Docker Socket 的方式 B 与安全风险警示（同步到 `README.dockerhub.md`、前端「发现」面板提示）。
 
 ### 修复
 

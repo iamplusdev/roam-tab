@@ -195,6 +195,22 @@ docker run -d --name roamtab \
 
   访问 `http://localhost:3001` 后，在「发现」（容器扫描）面板点扫描即可；也可用 `curl "http://localhost:3001/api/scan/containers?refresh=1"` 验证，应返回 `"ok":true` 及运行中的容器列表。若 Docker Socket 路径不是 `/var/run/docker.sock`（如 rootless 或 NAS 自定义路径），修改代理的挂载源即可；代理不映射主机端口，只能从 `roamtab-net` 内部访问。如果不想维护代理容器，直接用下方 Compose 部署即可。
 
+  **方式 B：直接挂载 Docker Socket（⚠️ 不推荐，风险自负）**
+
+  如果确实只想运行一个容器，可以显式设置 `ROAMTAB_DOCKER_SOCKET` 并挂载 `docker.sock`：RoamTab 会通过 Unix Socket 直接调用 Docker 的 `GET /containers/json`，不再需要代理容器。该开关默认关闭，只有显式配置才会启用。
+
+  ```bash
+  docker run -d --name roamtab \
+    -p 3001:3001 \
+    -v roamtab-data:/app/data \
+    -v /var/run/docker.sock:/var/run/docker.sock:ro \
+    -e ROAMTAB_DOCKER_SOCKET=/var/run/docker.sock \
+    --restart unless-stopped \
+    iamplusdev/roam-tab:latest
+  ```
+
+  > **⚠️ 安全风险**：`/var/run/docker.sock` 是 Docker Engine 的完整控制面，拿到它基本等价于拥有宿主机 root 权限（可创建特权容器、挂载宿主机任意目录、进入任意容器）。`:ro` 只读挂载只限制 socket 文件本身，**不会**限制通过已连接 socket 发起的 API 调用；挂载之后，本容器内能执行代码的任何进程都能控制宿主机 Docker。RoamTab 只向它发送 `GET /containers/json`，但应用一旦出现远程代码执行、SSRF 等漏洞，攻击者即可借此接管宿主机。因此该方式**仅建议在可信的单用户内网或仅本机自用时启用**；多用户、公网或 NAS 共享环境请使用方式 A 的只读代理或 Compose 部署。`ROAMTAB_DOCKER_SOCKET` 与 `ROAMTAB_DOCKER_PROXY_URL` 同时配置时以 socket 为准（不建议同时配置）；支持 `unix:///var/run/docker.sock` 写法与 Windows 命名管道。
+
 ## Docker Compose 部署（含容器扫描）
 
 根目录 `docker-compose.yml` 同时启动应用与极简只读代理：
@@ -296,7 +312,8 @@ Docker Hub 仓库页的完整说明由 `README.dockerhub.md` 维护：push 到 `
 | `DB_PATH` | `./data/roamtab.db` | SQLite 路径 |
 | `WEB_DIST_DIR` | 自动解析到 `apps/web/dist` | 前端产物目录 |
 | `ROAMTAB_BASE_PATH` | `/` | 反代子路径前缀（进阶，推荐留空用子域名） |
-| `ROAMTAB_DOCKER_PROXY_URL` | 空（扫描禁用） | 极简只读代理地址，如 `http://docker-socket-proxy:2375` |
+| `ROAMTAB_DOCKER_PROXY_URL` | 空（扫描禁用） | 容器扫描（推荐）：极简只读代理地址，如 `http://docker-socket-proxy:2375` |
+| `ROAMTAB_DOCKER_SOCKET` | 空（不启用） | ⚠️ 高风险：直接连接 Docker Unix Socket 的路径（如 `/var/run/docker.sock`，支持 `unix://` 前缀），显式设置后才启用且优先于 `ROAMTAB_DOCKER_PROXY_URL`；相当于把宿主机 Docker 控制权交给本容器，仅限可信单用户环境，详见「单容器 Docker 部署」的方式 B 风险说明 |
 | `ROAMTAB_API_TOKEN` | 空（不鉴权） | 可选 API 访问令牌；设置后所有 `/api/*` 请求（health 除外）须带 `Authorization: Bearer <token>`，前端首次 401 会弹窗输入并保存在本设备 |
 | `ROAMTAB_ALLOWED_ORIGINS` | 空 | 允许跨域写操作的来源白名单（逗号分隔，如 `https://a.example.com,https://b.example.com`）；`*` 表示完全放行 |
 | `ROAMTAB_STRICT_ORIGIN` | `1`（开启） | 设为 `0` 关闭写操作同源 Origin 校验（回到旧版全放行行为） |

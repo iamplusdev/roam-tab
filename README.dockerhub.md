@@ -49,6 +49,17 @@ docker run -d --name roamtab \
 > ```
 >
 > 代理仅放行 `GET /containers/json`、不映射主机端口；完整说明见 [GitHub README](https://github.com/iamplusdev/roam-tab#readme)。
+>
+> **不推荐方案（风险自负）**：也可以只挂载 socket 并设置 `ROAMTAB_DOCKER_SOCKET=/var/run/docker.sock` 直接连接 Docker API，无需代理容器：
+>
+> ```bash
+> docker run -d --name roamtab -p 3001:3001 -v roamtab-data:/app/data \
+>   -v /var/run/docker.sock:/var/run/docker.sock:ro \
+>   -e ROAMTAB_DOCKER_SOCKET=/var/run/docker.sock \
+>   --restart unless-stopped iamplusdev/roam-tab:latest
+> ```
+>
+> ⚠️ `docker.sock` 等于宿主机 root 控制权，`:ro` 只读挂载并不能限制通过 socket 发起的 API 调用（可启动特权容器、挂载宿主机目录）。RoamTab 只会发送 `GET /containers/json`，但一旦应用出现 RCE / SSRF 漏洞即可借此接管宿主机；仅建议可信的单用户内网或本机自用，公网 / 多用户 / NAS 共享环境请使用只读代理或 Compose。
 
 ### Docker Compose（含容器扫描）
 
@@ -82,7 +93,8 @@ Compose 会同时启动应用与极简只读代理：代理只读挂载 `/var/ru
 | `HOST` | `0.0.0.0` | 监听地址 |
 | `DB_PATH` | `/app/data/roamtab.db` | SQLite 数据库路径 |
 | `ROAMTAB_BASE_PATH` | `/` | 反向代理子路径前缀（推荐使用子域名，留空即可） |
-| `ROAMTAB_DOCKER_PROXY_URL` | 空（扫描禁用） | 只读 Docker 代理地址，如 `http://docker-socket-proxy:2375` |
+| `ROAMTAB_DOCKER_PROXY_URL` | 空（扫描禁用） | 容器扫描（推荐）：只读 Docker 代理地址，如 `http://docker-socket-proxy:2375` |
+| `ROAMTAB_DOCKER_SOCKET` | 空（不启用） | ⚠️ 高风险：直接连接 Docker Unix Socket 路径（如 `/var/run/docker.sock`），显式设置后才启用且优先于代理地址；等于把宿主机 Docker 控制权交给容器，仅限可信单用户环境 |
 | `ROAMTAB_API_TOKEN` | 空（不鉴权） | 可选 API 访问令牌；设置后 `/api/*`（health 除外）需携带 `Authorization: Bearer <token>` |
 | `ROAMTAB_ALLOWED_ORIGINS` | 空 | 跨域写操作来源白名单（逗号分隔，`*` 表示放行全部） |
 | `ROAMTAB_STRICT_ORIGIN` | `1` | 设为 `0` 关闭写操作同源 Origin 校验 |

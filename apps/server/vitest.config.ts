@@ -12,6 +12,7 @@ export default defineConfig({
         'src/services/account-service.ts',
         'src/services/sync-service.ts',
         'src/services/icon-fetch-service.ts',
+        'src/services/scan-service.ts',
         'src/services/icon-service.ts',
         'src/services/webdav-client.ts',
         'src/services/secret-store.ts',
