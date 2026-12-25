@@ -2,6 +2,12 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [Unreleased]
+
+### 修复
+
+- Compose 数据卷固定命名为 `roamtab-data`（`name: roamtab-data`），不再随 Compose 项目目录名变化，重新安装 / 重建容器 / 换目录部署都复用同一数据卷；修正 README 备份命令中写错的卷名。
+
 ## [0.3.1] - 2026-12-23
 
 ### 新增

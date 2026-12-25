@@ -55,8 +55,8 @@ Compose 会同时启动应用与极简只读代理：代理只读挂载 `/var/ru
 | `0.3` | 当前次版本的最新补丁 |
 
 - 支持架构：`linux/amd64`、`linux/arm64`
+- 数据持久化：所有数据位于 `/app/data`（SQLite 数据库、加密密钥 `roamtab.db.key`、`icons/` 图标及备份快照）；Compose 固定使用命名卷 `roamtab-data`，`docker compose down`、重建容器、升级/重新拉取镜像或重新安装（不删除卷）都不会丢失数据；`docker compose down -v`、`docker volume rm roamtab-data` 或未挂载 `/app/data` 的 `docker run` 才会清空
 - 镜像内置健康检查：每 30 秒请求 `http://127.0.0.1:3001/api/health`，`docker ps` 可查看 `healthy` / `unhealthy`
-- 数据目录：`/app/data`（包含 SQLite 数据库、`roamtab.db.key`、`icons/`），升级前请备份整个卷
 
 ## 环境变量
 
@@ -79,12 +79,14 @@ Compose 会同时启动应用与极简只读代理：代理只读挂载 `/var/ru
 ## 数据备份与升级
 
 ```bash
-# 备份命名卷（建议先停应用，确保 SQLite WAL 数据完整落盘）
+# 备份命名卷 roamtab-data（建议先停应用，确保 SQLite WAL 数据完整落盘）
 docker compose stop roamtab
-docker run --rm -v roamtab_roamtab-data:/data -v "$PWD:/backup" alpine \
+docker run --rm -v roamtab-data:/data -v "$PWD:/backup" alpine \
   tar -czf /backup/roamtab-backup.tar.gz -C /data .
 docker compose start roamtab
 ```
+
+> 重新安装或迁移机器前请先备份整个卷；若只需要迁移业务数据，也可以在设置里导出 JSON 快照（不含 WebDAV 明文密码）。注意数据卷中的 `roamtab.db.key` 用于解密 WebDAV 密码，丢失后需重新填写 WebDAV 密码，其余数据不受影响。
 
 升级步骤：
 

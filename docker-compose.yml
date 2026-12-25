@@ -49,3 +49,5 @@ services:
 
 volumes:
   roamtab-data:
+    # 固定卷名，避免 Compose 项目名（目录名）变化导致重新安装时挂载到新的空卷
+    name: roamtab-data

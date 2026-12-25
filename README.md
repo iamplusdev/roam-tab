@@ -160,14 +160,28 @@ Compose 支持两个覆盖变量：
 | 变量 | 默认值 | 说明 |
 | :-- | :-- | :-- |
 | `ROAMTAB_PORT` | `3001` | 宿主机监听端口 |
-| `ROAMTAB_DATA_DIR` | 命名卷 `roamtab-data` | 数据目录；默认用命名卷（SQLite WAL 在跨系统挂载上不可靠）。例如 `ROAMTAB_DATA_DIR=/volume1/docker/roamtab-data docker compose up -d` |
+| `ROAMTAB_DATA_DIR` | 命名卷 `roamtab-data` | 数据目录；默认用固定命名卷（SQLite WAL 在跨系统挂载上不可靠）。例如 `ROAMTAB_DATA_DIR=/volume1/docker/roamtab-data docker compose up -d` |
+
+数据持久化说明：
+
+- 所有持久化数据都在容器内 `/app/data`：SQLite 数据库（`roamtab.db` 及 WAL 文件）、WebDAV 密码加密密钥 `roamtab.db.key`、上传/抓取图标 `icons/`，账号、设置、备份快照存在数据库中。
+- Compose 数据卷名固定为 `roamtab-data`（`name: roamtab-data`，不受项目目录名影响）。`docker compose down`、重建容器、`docker compose pull && up -d --no-build` 升级镜像、重新安装 Compose 项目（只要不删除卷）都不会丢失数据；数据库迁移在启动时自动执行。
+- **会清空数据**的操作：`docker compose down -v`、`docker volume rm roamtab-data`、`docker system prune --volumes`；以及用 `docker run` 运行时忘记挂载 `-v roamtab-data:/app/data`。重新安装/迁移机器前请先备份（或把 `ROAMTAB_DATA_DIR` 指向宿主机固定目录）。
+- 旧版 Compose（卷名为 `<项目目录名>_roamtab-data`，如 `roam-tab_roamtab-data`）升级到固定卷名时，可先复制旧卷数据：
+
+```bash
+docker compose down
+docker volume create roamtab-data
+docker run --rm -v <旧卷名>:/from:ro -v roamtab-data:/to alpine sh -c 'cp -a /from/. /to/'
+docker compose up -d
+```
 
 数据备份（默认命名卷）：
 
 ```bash
 # 在容器运行时从容器内拷出数据库（WAL 模式建议先停容器或用 sqlite3 .backup）
 docker compose stop roamtab
-docker run --rm -v roamtab_roamtab-data:/data -v "$PWD:/backup" alpine \
+docker run --rm -v roamtab-data:/data -v "$PWD:/backup" alpine \
   tar -czf /backup/roamtab-backup.tar.gz -C /data .
 docker compose start roamtab
 ```
