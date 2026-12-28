@@ -164,6 +164,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 /** 账号接口自身不触发登录弹窗，避免登录失败时循环弹出 */
+export const networkApi = {
+  /** 服务端观测到的客户端 IP 候选（用于辅助判断当前网络） */
+  client: () => rawRequest<{ ips: string[] }>('/network/client'),
+};
+
 export const authApi = {
   state: () => rawRequest<AuthState>('/auth/state'),
   register: (input: { username: string; password: string; displayName?: string }) =>

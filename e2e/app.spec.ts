@@ -435,4 +435,37 @@ test.describe('RoamTab 核心链路', () => {
       });
     }
   });
+
+  test('网络检测：探测不到局域网地址时按客户端 IP 识别当前网络', async ({ page, request }) => {
+    await request.put('/api/settings', {
+      data: { network: { lan: 'http://192.168.2.11:3001', public4: 'https://v4.example.com' } },
+    });
+    try {
+      // 模拟 HTTPS 页面被混合内容限制拦截局域网 http 探测，同时外网地址可达
+      const probed: string[] = [];
+      await page.route('http://192.168.2.11:3001/**', (route) => route.abort());
+      await page.route('https://v4.example.com/**', async (route) => {
+        probed.push(route.request().url());
+        await route.fulfill({ status: 200, contentType: 'text/plain', body: 'ok' });
+      });
+      // 服务端观测到客户端与服务端处于同一局域网网段
+      await page.route('**/api/network/client**', (route) =>
+        route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ips: ['192.168.2.50'] }) }),
+      );
+
+      await page.goto('/');
+      await expect(page.locator('[data-tile]').first()).toBeVisible();
+      await expect.poll(() => probed.includes('https://v4.example.com/')).toBe(true);
+      // 即使外网地址可达，也优先按客户端地址识别为局域网，并用本次请求耗时兜底延迟
+      await expect(page.locator('[data-network-env]')).toHaveAttribute('data-network-env', 'lan');
+      await expect(page.locator('[data-network-env]')).toHaveAttribute('data-network-latency', /\d+/);
+
+      await page.locator('[data-network-env]').click();
+      await expect(page.getByText('自动识别：局域网 · 按客户端地址')).toBeVisible();
+    } finally {
+      await request.put('/api/settings', {
+        data: { network: { public4: '', public6: '', lan: '', mesh: '' } },
+      });
+    }
+  });
 });

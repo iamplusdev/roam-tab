@@ -859,6 +859,158 @@ export function pickNodeAddress(
   return addresses[0] ?? null;
 }
 
+/** 解析 IPv4 为 4 段数字；非法返回 null */
+function parseIPv4(text: string): [number, number, number, number] | null {
+  const parts = text.split('.');
+  if (parts.length !== 4) return null;
+  const nums: number[] = [];
+  for (const part of parts) {
+    if (!/^\d{1,3}$/.test(part)) return null;
+    const n = Number(part);
+    if (n > 255) return null;
+    nums.push(n);
+  }
+  return [nums[0]!, nums[1]!, nums[2]!, nums[3]!];
+}
+
+/** 展开 IPv6 为 8 组数字；非法返回 null（支持 :: 压缩与内嵌 IPv4） */
+function expandIPv6(text: string): number[] | null {
+  if (!text.includes(':') || !/^[0-9a-f:.]+$/.test(text)) return null;
+  let value = text;
+  const lastColon = value.lastIndexOf(':');
+  const embedded = parseIPv4(value.slice(lastColon + 1));
+  if (embedded) {
+    const hi = ((embedded[0] << 8) | embedded[1]).toString(16);
+    const lo = ((embedded[2] << 8) | embedded[3]).toString(16);
+    value = `${value.slice(0, lastColon + 1)}${hi}:${lo}`;
+  }
+  const halves = value.split('::');
+  if (halves.length > 2) return null;
+  const head = halves[0] ? halves[0].split(':') : [];
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const total = head.length + tail.length;
+  if (halves.length === 2) {
+    if (total > 7) return null;
+  } else if (total !== 8) {
+    return null;
+  }
+  const groups = [...head, ...Array<string>(8 - total).fill('0'), ...tail];
+  if (groups.length !== 8) return null;
+  const out: number[] = [];
+  for (const group of groups) {
+    if (!/^[0-9a-f]{1,4}$/.test(group)) return null;
+    out.push(parseInt(group, 16));
+  }
+  return out;
+}
+
+/** 规范化 IP 文本：去除方括号、端口、IPv4-mapped 前缀与区域 ID；非法返回 null */
+export function normalizeIpAddress(raw: string): string | null {
+  let text = raw.trim().toLowerCase();
+  if (!text) return null;
+  if (text.startsWith('[')) {
+    const end = text.indexOf(']');
+    if (end > 0) text = text.slice(1, end);
+  } else if (text.includes(':')) {
+    const idx = text.lastIndexOf(':');
+    if (idx > 0 && /^\d+$/.test(text.slice(idx + 1)) && parseIPv4(text.slice(0, idx))) {
+      text = text.slice(0, idx);
+    }
+  }
+  const zone = text.indexOf('%');
+  if (zone !== -1) text = text.slice(0, zone);
+  if (text.startsWith('::ffff:')) {
+    const mapped = parseIPv4(text.slice(7));
+    if (mapped) return mapped.join('.');
+  }
+  const v4 = parseIPv4(text);
+  if (v4) return v4.join('.');
+  const v6 = expandIPv6(text);
+  if (v6) return v6.map((g) => g.toString(16)).join(':');
+  return null;
+}
+
+interface ParsedHostIp {
+  version: 4 | 6;
+  v4?: [number, number, number, number];
+  v6?: number[];
+}
+
+function parseHostIp(raw: string): ParsedHostIp | null {
+  const normalized = normalizeIpAddress(raw);
+  if (!normalized) return null;
+  const v4 = parseIPv4(normalized);
+  if (v4) return { version: 4, v4 };
+  const v6 = expandIPv6(normalized);
+  if (v6) return { version: 6, v6 };
+  return null;
+}
+
+/** 读取某范围网络配置中的主机 IP（域名或非法地址返回 null） */
+function configuredHostIp(
+  network: Partial<NetworkAddresses> | null | undefined,
+  scope: NetworkScope,
+): ParsedHostIp | null {
+  const base = configuredNetworkBase(network, scope);
+  if (!base) return null;
+  try {
+    return parseHostIp(new URL(base).hostname);
+  } catch {
+    return null;
+  }
+}
+
+function sameLanIPv4(host: ParsedHostIp, octets: [number, number, number, number]): boolean {
+  const h = host.v4;
+  if (!h) return false;
+  if (h[0] === 10 && octets[0] === 10) return true;
+  if (h[0] === 172 && h[1] >= 16 && h[1] <= 31 && octets[0] === 172 && octets[1] === h[1]) return true;
+  if (h[0] === 192 && h[1] === 168 && octets[0] === 192 && octets[1] === 168) return octets[2] === h[2];
+  return false;
+}
+
+/**
+ * 根据服务端观测到的客户端 IP 推断当前所处的网络范围：
+ * - 与网络配置的局域网主机同网段的私有 IPv4 / IPv6 前缀 → lan；
+ * - 100.64.0.0/10（Tailscale 等组网）且配置了组网地址 → mesh；
+ * - 公网 IPv4 → public4，公网 IPv6 → public6；
+ * - 回环、代理网桥、无法比对的私有地址 → null（回退到浏览器地址探测）。
+ */
+export function classifyClientIp(
+  raw: string,
+  network: Partial<NetworkAddresses> | null | undefined,
+): NetworkScope | null {
+  const normalized = normalizeIpAddress(raw);
+  if (!normalized) return null;
+  const lan = configuredHostIp(network, 'lan');
+  const mesh = configuredHostIp(network, 'mesh');
+  const v4 = parseIPv4(normalized);
+  if (v4) {
+    const [a, b] = v4;
+    if (a === 127) return null;
+    if (a === 100 && b >= 64 && b <= 127) {
+      return configuredNetworkBase(network, 'mesh') ? 'mesh' : null;
+    }
+    const isPrivate = a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+    if (isPrivate) {
+      return lan && lan.version === 4 && sameLanIPv4(lan, v4) ? 'lan' : null;
+    }
+    return 'public4';
+  }
+  const v6 = expandIPv6(normalized);
+  if (!v6) return null;
+  if (v6.every((g, i) => (i < 7 ? g === 0 : g === 1))) return null;
+  const lead = v6[0]!;
+  const samePrefix64 = (host: ParsedHostIp | null): boolean =>
+    Boolean(host?.v6 && host.v6.slice(0, 4).every((g, i) => g === v6[i]));
+  if (lan && lan.version === 6 && samePrefix64(lan)) return 'lan';
+  if (mesh && mesh.version === 6 && samePrefix64(mesh)) return 'mesh';
+  if ((lead & 0xfe00) === 0xfc00) return null;
+  if ((lead & 0xffc0) === 0xfe80) return configuredNetworkBase(network, 'lan') ? 'lan' : null;
+  if ((lead & 0xe000) === 0x2000) return 'public6';
+  return null;
+}
+
 /** 比较 HLC，返回负数 a<b、0 相等、正数 a>b */
 export function cmpHlc(a: HLC, b: HLC): number {
   if (a.p !== b.p) return a.p - b.p;

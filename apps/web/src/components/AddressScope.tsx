@@ -21,14 +21,14 @@ export const NETWORK_META: Record<
   },
   lan: {
     label: '局域网',
-    desc: '家庭 / 公司内网地址（192.168.x.x、10.x、nas.local）；自动补全 http://',
+    desc: '家庭 / 公司内网地址（192.168.x.x、10.x、nas.local），请包含 RoamTab 实际端口；自动补全 http://',
     placeholder: '192.168.1.10:8096',
     protocol: 'http://',
     icon: Wifi,
   },
   mesh: {
     label: '组网',
-    desc: 'Tailscale / ZeroTier 等虚拟组网地址（100.64.x.x、*.ts.net）；自动补全 http://',
+    desc: 'Tailscale / ZeroTier 等虚拟组网地址（100.64.x.x、*.ts.net），请包含实际端口；自动补全 http://',
     placeholder: '100.64.0.10:8096',
     protocol: 'http://',
     icon: Network,

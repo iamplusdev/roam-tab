@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_NETWORK_ADDRESSES,
   DEFAULT_SETTINGS,
+  classifyClientIp,
   configuredNetworkBase,
   containerAddress,
   firstConfiguredScope,
   hasNetworkConfig,
   mergeSettings,
+  normalizeIpAddress,
   normalizeNetworkBase,
   sanitizeSettingsPatch,
 } from './index';
@@ -63,6 +65,50 @@ describe('网络配置读取与默认选择', () => {
     expect(firstConfiguredScope({ public4: 'v4.example.com', public6: '240e::1' })).toBe('public4');
     expect(firstConfiguredScope({ public6: '240e::1' })).toBe('public6');
     expect(hasNetworkConfig({ lan: '192.168.1.10' })).toBe(true);
+  });
+});
+
+describe('按客户端 IP 推断网络范围', () => {
+  const network = {
+    lan: 'http://192.168.2.11:3001',
+    mesh: 'http://100.94.0.11',
+    public4: 'https://fnos.example.com',
+    public6: 'https://fn.example.com',
+  };
+
+  it('规范化 IPv4 / IPv6 与带端口、映射地址', () => {
+    expect(normalizeIpAddress('::ffff:192.168.2.50')).toBe('192.168.2.50');
+    expect(normalizeIpAddress('192.168.2.50:3001')).toBe('192.168.2.50');
+    expect(normalizeIpAddress('[240e:3b7::2]')).toBe('240e:3b7:0:0:0:0:0:2');
+    expect(normalizeIpAddress('fe80::1%eth0')).toBe('fe80:0:0:0:0:0:0:1');
+    expect(normalizeIpAddress('not-an-ip')).toBeNull();
+    expect(normalizeIpAddress('999.1.1.1')).toBeNull();
+  });
+
+  it('局域网同网段、组网、外网与回环', () => {
+    expect(classifyClientIp('192.168.2.50', network)).toBe('lan');
+    expect(classifyClientIp('::ffff:192.168.2.50', network)).toBe('lan');
+    expect(classifyClientIp('192.168.3.50', network)).toBeNull();
+    expect(classifyClientIp('10.0.0.8', network)).toBeNull();
+    expect(classifyClientIp('100.94.0.20', network)).toBe('mesh');
+    expect(classifyClientIp('100.94.0.20', {})).toBeNull();
+    expect(classifyClientIp('8.8.8.8', network)).toBe('public4');
+    expect(classifyClientIp('127.0.0.1', network)).toBeNull();
+    expect(classifyClientIp('::1', network)).toBeNull();
+  });
+
+  it('IPv6 前缀匹配与链路本地', () => {
+    expect(classifyClientIp('240e:3b7::2', network)).toBe('public6');
+    expect(classifyClientIp('fe80::2', network)).toBe('lan');
+    expect(classifyClientIp('fe80::2', {})).toBeNull();
+    expect(classifyClientIp('fd00::2', { lan: 'http://[fd00::10]:3001' })).toBe('lan');
+    expect(classifyClientIp('fd00:1::2', { lan: 'http://[fd00::10]:3001' })).toBeNull();
+    expect(classifyClientIp('fd00::2', network)).toBeNull();
+  });
+
+  it('局域网为域名时不猜测私有地址', () => {
+    expect(classifyClientIp('192.168.2.50', { lan: 'http://nas.local:3001' })).toBeNull();
+    expect(classifyClientIp('10.1.2.3', { lan: 'http://10.0.0.11:3001' })).toBe('lan');
   });
 });
 

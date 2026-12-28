@@ -31,6 +31,7 @@ const OPTIONS: Array<{ value: NetworkScope | null; label: string }> = [
 /** 当前网络标识：左上角玻璃胶囊，展示自动分析/手动指定的当前网络，并可点击切换 */
 export function NetworkBadge() {
   const detected = useNetworkEnvStore((s) => s.detected);
+  const inferred = useNetworkEnvStore((s) => s.inferred);
   const override = useNetworkEnvStore((s) => s.override);
   const probing = useNetworkEnvStore((s) => s.probing);
   const latencies = useNetworkEnvStore((s) => s.latencies);
@@ -126,7 +127,11 @@ export function NetworkBadge() {
         >
           <div className="flex items-center justify-between gap-2 px-2.5 py-1 text-[11px] text-slate-400">
             <span>当前网络</span>
-            <span>{detected ? `自动识别：${ENV_META[detected].label}` : '分析中…'}</span>
+            <span>
+              {detected
+                ? `自动识别：${ENV_META[detected].label}${inferred && detected === inferred ? ' · 按客户端地址' : ''}`
+                : '分析中…'}
+            </span>
           </div>
           <div className="mb-1 flex items-center justify-between gap-2 rounded-xl bg-slate-100/80 px-2.5 py-1.5 text-[11px] text-slate-500">
             <span className="flex items-center gap-1.5">

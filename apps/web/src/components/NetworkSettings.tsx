@@ -188,8 +188,10 @@ export function NetworkSettings() {
           <span>
             支持只填主机名 / IP（自动按范围补全协议：外网默认 https，局域网与组网默认 http），也可填写带端口或路径的反代地址（如
             <code className="mx-1 rounded bg-slate-200/70 px-1 py-0.5 font-mono text-[10px]">https://nas.example.com:5666</code>
-            ）；带端口或路径的基础地址在添加容器时不会被自动追加端口，由你手动补充剩余部分。若页面通过 HTTPS
-            打开，浏览器会阻止探测 http:// 地址，可改用 https 地址或直接在左上角网络标识中手动指定当前网络。
+            ）；带端口或路径的基础地址在添加容器时不会被自动追加端口，由你手动补充剩余部分。局域网 / 组网地址请带上 RoamTab
+            实际监听的端口（如 <code className="mx-1 rounded bg-slate-200/70 px-1 py-0.5 font-mono text-[10px]">192.168.1.10:3001</code>
+            ）。网络检测会结合服务端观测到的客户端 IP（同一网段 / 组网 / 公网）与地址探测结果判断，即使页面通过 HTTPS
+            打开、浏览器阻止探测 http:// 地址也能识别当前网络；若经过反向代理，请保留 X-Forwarded-For / X-Real-IP 头。
           </span>
         </div>
         {saveError && (

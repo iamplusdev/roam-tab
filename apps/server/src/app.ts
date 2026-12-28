@@ -179,6 +179,21 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   // 健康检查
   app.get(`${basePath}/api/health`, async () => ({ ok: true, ts: Date.now() }));
 
+  // 返回服务端观测到的客户端 IP 候选（X-Forwarded-For / X-Real-IP / 连接地址），供前端辅助判断当前网络
+  app.get(`${basePath}/api/network/client`, async (request) => {
+    const forwarded = request.headers['x-forwarded-for'];
+    const forwardedRaw = Array.isArray(forwarded) ? forwarded.join(',') : forwarded ?? '';
+    const realIp = typeof request.headers['x-real-ip'] === 'string' ? request.headers['x-real-ip'] : '';
+    const candidates = [
+      ...forwardedRaw.split(',').map((s) => s.trim()),
+      realIp.trim(),
+      ...(Array.isArray(request.ips) ? request.ips : []),
+      request.ip ?? '',
+      request.socket.remoteAddress ?? '',
+    ].filter((ip) => ip.length > 0);
+    return { ips: [...new Set(candidates)].slice(0, 8) };
+  });
+
   // 生产：托管前端构建产物 + SPA fallback
   const dist = resolve(webDistDir);
   if (!dev && existsSync(dist)) {

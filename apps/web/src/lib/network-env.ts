@@ -1,9 +1,11 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { create } from 'zustand';
 import {
-  ADDRESS_PRIORITY, configuredNetworkBase, detectNetworkEnv, normalizeNetworkScope, resolveNodeAddresses,
+  ADDRESS_PRIORITY, classifyClientIp, configuredNetworkBase, detectNetworkEnv, normalizeNetworkScope,
+  resolveNodeAddresses,
   type NetworkAddresses, type NetworkReachability, type NetworkScope, type Node,
 } from '@roamtab/shared';
+import { networkApi } from './api';
 import { useAppStore } from '../store/useAppStore';
 
 /** 当前网络环境：局域网 / 外网V4 / 外网V6 / 组网 / 离线 */
@@ -26,6 +28,8 @@ const MAX_REFRESH_MS = 5 * 60_000;
 interface NetworkEnvState {
   /** 最近一次自动分析得到的网络环境（null 表示尚未完成首次分析） */
   detected: NetworkEnv | null;
+  /** 由服务端观测到的客户端 IP 推断出的网络范围（无法判断时为 null） */
+  inferred: NetworkScope | null;
   /** 用户手动指定的网络环境（null 表示自动识别） */
   override: NetworkScope | null;
   probing: boolean;
@@ -57,6 +61,7 @@ function writeOverride(scope: NetworkScope | null): void {
 
 export const useNetworkEnvStore = create<NetworkEnvState>((set) => ({
   detected: null,
+  inferred: null,
   override: readOverride(),
   probing: false,
   latencies: {},
@@ -77,9 +82,18 @@ export function useNetworkLatency(scope: NetworkScope): number | null {
   return useNetworkEnvStore((s) => s.latencies[scope] ?? null);
 }
 
-/** 各范围可达性（供地址选择使用；有延迟值即视为可达） */
+/**
+ * 各范围可达性（供地址选择使用）：
+ * 若已通过客户端 IP 推断出当前所处的网络范围，则只把该范围视为可达，
+ * 避免 HTTPS 页面探测不到 http 局域网 / 组网地址时仍按外网优先级选地址。
+ */
 export function useNetworkReachability(): NetworkReachability {
-  return useNetworkEnvStore((s) => s.latencies);
+  const latencies = useNetworkEnvStore((s) => s.latencies);
+  const inferred = useNetworkEnvStore((s) => s.inferred);
+  return useMemo(
+    () => (inferred ? { [inferred]: latencies[inferred] ?? 1 } : latencies),
+    [inferred, latencies],
+  );
 }
 
 /** 用户手动指定的范围（自动识别时返回 null，不会让"当前环境"越过统一优先级） */
@@ -190,6 +204,34 @@ async function probeFastest(origins: string[]): Promise<number | null> {
   return best;
 }
 
+interface ClientScopeHint {
+  scope: NetworkScope;
+  /** 本次请求服务端的往返耗时（作为该范围探测被拦截时的延迟兜底） */
+  ms: number;
+}
+
+/**
+ * 通过服务端观测到的客户端 IP 推断当前网络范围：
+ * HTTPS 页面无法探测 http:// 的局域网 / 组网地址（混合内容限制），或局域网地址漏写端口时，
+ * 仍能按「客户端与服务端处于同一网段 / 走组网 / 走公网」识别当前网络。
+ * 未配置对应网络地址、接口不可用或无法判断时返回 null，回退到地址探测。
+ */
+async function probeClientScope(network: Partial<NetworkAddresses> | undefined): Promise<ClientScopeHint | null> {
+  if (!network || !Object.values(network).some((v) => typeof v === 'string' && v.trim())) return null;
+  const start = performance.now();
+  try {
+    const info = await networkApi.client();
+    const ms = Math.max(1, Math.round(performance.now() - start));
+    for (const ip of info.ips ?? []) {
+      const scope = classifyClientIp(ip, network);
+      if (scope && configuredNetworkBase(network, scope)) return { scope, ms };
+    }
+  } catch {
+    // 旧版服务端 / 未登录 / 请求失败时忽略，继续使用地址探测
+  }
+  return null;
+}
+
 let lastKey = '';
 let lastAt = 0;
 let runSeq = 0;
@@ -242,18 +284,24 @@ export async function analyzeNetworkEnv(
   lastAt = now;
   useNetworkEnvStore.setState({ probing: true });
 
-  const results = await probeScopes(originSets, online);
+  const [results, hint] = await Promise.all([
+    probeScopes(originSets, online),
+    online ? probeClientScope(network) : Promise.resolve(null),
+  ]);
   const latencies: NetworkReachability = {};
   ADDRESS_PRIORITY.forEach((s, i) => {
     if (results[i] !== null) latencies[s] = results[i]!;
   });
-  const detected: NetworkEnv = detectNetworkEnv(latencies, online);
+  const inferred = hint?.scope ?? null;
+  // 推断出当前网络范围但对应地址探测被浏览器拦截时，用本次请求的耗时兜底，保证图标地址选择与延迟展示一致
+  if (inferred && latencies[inferred] === undefined && hint) latencies[inferred] = hint.ms;
+  const detected: NetworkEnv = inferred ?? detectNetworkEnv(latencies, online);
   // 有任一可达范围就恢复常规刷新；全不可达（含离线）则退避，避免每 60s 强制发起几十个 no-cors 请求
   refreshMs = Object.keys(latencies).length > 0 ? REFRESH_MS : Math.min(refreshMs * 2, MAX_REFRESH_MS);
 
   // 只接受最新一次分析结果，避免旧的探测覆盖新结果
   if (seq !== runSeq) return;
-  useNetworkEnvStore.setState({ detected, probing: false, latencies, checkedAt: Date.now() });
+  useNetworkEnvStore.setState({ detected, inferred, probing: false, latencies, checkedAt: Date.now() });
   lastAt = Date.now();
 }
 
