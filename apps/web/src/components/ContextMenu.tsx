@@ -13,6 +13,7 @@ import {
   Network,
   FolderMinus,
   FolderPlus,
+  Move,
 } from 'lucide-react';
 import {
   NETWORK_SCOPES,
@@ -41,6 +42,9 @@ interface Props {
   onUngroup?: () => void;
   /** 仅根级链接：打开「合并为文件夹」选择弹窗 */
   onMergeFolder?: () => void;
+  /** 切换编辑模式（快速移动图标位置 + 右上角 × 快速删除） */
+  editMode?: boolean;
+  onToggleEditMode?: () => void;
   /** 打开链接（未提供时默认新标签页打开） */
   onOpenUrl?: (url: string) => void;
 }
@@ -122,7 +126,19 @@ function useIsCompact(): boolean {
   return compact;
 }
 
-export function ContextMenu({ node, x, y, onClose, onEdit, onDelete, onUngroup, onMergeFolder, onOpenUrl }: Props) {
+export function ContextMenu({
+  node,
+  x,
+  y,
+  onClose,
+  onEdit,
+  onDelete,
+  onUngroup,
+  onMergeFolder,
+  editMode = false,
+  onToggleEditMode,
+  onOpenUrl,
+}: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -437,7 +453,14 @@ export function ContextMenu({ node, x, y, onClose, onEdit, onDelete, onUngroup, 
 
               <div className="space-y-2">
                 <div className="overflow-hidden rounded-2xl bg-slate-100/80">
-                  {sheetRow(<Pencil size={16} />, '编辑', onEdit)}
+                  {sheetRow(<Pencil size={16} />, '编辑信息', onEdit)}
+                  {onToggleEditMode &&
+                    sheetRow(
+                      <Move size={16} />,
+                      editMode ? '完成编辑' : '编辑模式',
+                      onToggleEditMode,
+                      { desc: '拖动图标调整位置，右上角 × 快速删除' },
+                    )}
                   {onMergeFolder &&
                     sheetRow(<FolderPlus size={16} />, '合并为文件夹…', onMergeFolder, {
                       desc: '选择另一个链接图标合并为新文件夹',
@@ -563,8 +586,21 @@ export function ContextMenu({ node, x, y, onClose, onEdit, onDelete, onUngroup, 
         onClick={onEdit}
         role="menuitem"
       >
-        <Pencil size={15} className="text-slate-400" /> 编辑
+        <Pencil size={15} className="text-slate-400" /> 编辑信息
       </button>
+      {onToggleEditMode && (
+        <button
+          type="button"
+          className={ITEM}
+          onMouseEnter={() => setSubmenu(null)}
+          onFocus={() => setSubmenu(null)}
+          onClick={onToggleEditMode}
+          role="menuitem"
+          title="编辑模式：拖动图标快速调整位置，右上角 × 快速删除"
+        >
+          <Move size={15} className="text-slate-400" /> {editMode ? '完成编辑' : '编辑模式'}
+        </button>
+      )}
       {onMergeFolder && (
         <button
           type="button"

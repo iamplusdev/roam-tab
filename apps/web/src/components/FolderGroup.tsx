@@ -16,6 +16,9 @@ interface Props {
   onContextMenu: (node: Node, x: number, y: number) => void;
   /** 右键文件夹面板空白区域 */
   onBlankContextMenu?: (folder: Node, x: number, y: number) => void;
+  /** 编辑模式：显示快速删除按钮 */
+  editMode?: boolean;
+  onQuickDelete?: (node: Node) => void;
 }
 
 /** 参考 iTab：整个页面模糊压暗，中间浮一块大圆角磨砂面板，标题居中浮在面板上方 */
@@ -29,6 +32,8 @@ export function FolderGroup({
   onToggleFolder,
   onContextMenu,
   onBlankContextMenu,
+  editMode = false,
+  onQuickDelete,
 }: Props) {
   const layout = useAppStore((s) => s.settings.layout);
   const icons = useAppStore((s) => s.settings.icons);
@@ -159,6 +164,8 @@ export function FolderGroup({
                     onOpen={onOpen}
                     onToggleFolder={onToggleFolder}
                     onContextMenu={onContextMenu}
+                    editMode={editMode}
+                    onQuickDelete={onQuickDelete}
                   />
                 ) : (
                   <div key={`gap-${slot}`} aria-hidden data-grid-gap={slot} className="pointer-events-none" />

@@ -215,7 +215,6 @@ export function BuiltinIcon({
   if (brand) {
     const glyph = Math.round(size * (brand.glyphScale ?? 0.56));
     const GlyphIcon = brand.icon;
-    const isLightTile = brand.bg.toLowerCase() === '#ffffff';
     const fgColor = background
       ? background.opacity < 0.5
         ? brandAccent(brand)
@@ -233,14 +232,9 @@ export function BuiltinIcon({
               }
             : { ...style, background: brand.bg, color: brand.fg }
         }
+        // 不加描边/内高光，避免深色壁纸上图标外圈出现一层白边
         className={`flex items-center justify-center ${
-          background
-            ? transparent
-              ? ''
-              : 'border border-white/15 shadow-[0_6px_16px_-6px_rgba(0,0,0,0.5)]'
-            : `shadow-[0_6px_16px_-6px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.22)] ${
-                isLightTile ? 'border border-black/[0.06]' : 'border border-white/10'
-              }`
+          background && transparent ? '' : 'shadow-[0_6px_16px_-6px_rgba(0,0,0,0.5)]'
         }`}
         aria-label={name}
       >
@@ -291,11 +285,7 @@ export function BuiltinIcon({
           : { ...style, background: spec.bg, color: spec.fg, fontSize: Math.round(size * 0.4) }
       }
       className={`flex items-center justify-center font-semibold ${
-        background
-          ? transparent
-            ? ''
-            : 'border border-white/15 shadow-[0_6px_16px_-6px_rgba(0,0,0,0.5)]'
-          : 'border border-white/10 shadow-[0_6px_16px_-6px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.18)]'
+        background && transparent ? '' : 'shadow-[0_6px_16px_-6px_rgba(0,0,0,0.5)]'
       }`}
       aria-label={name}
     >

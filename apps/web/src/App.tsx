@@ -72,16 +72,17 @@ export default function App() {
     }
   }, [load, refreshSync]);
 
-  // 服务端变更推送：多设备 / 后台 WebDAV 同步后按需刷新，短时间内多次事件合并为一次
+  // 服务端变更推送：多设备 / 后台 WebDAV 同步后按需刷新；
+  // 连续操作（如批量删除）会重置去抖计时器，等这一批变更结束后只刷新一次
   useEffect(() => {
     let timer: number | null = null;
     const stop = subscribeRealtime(() => {
-      if (timer !== null) return;
+      if (timer !== null) window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         timer = null;
         void load({ silent: true });
         void refreshSync();
-      }, 250);
+      }, 300);
     });
     return () => {
       stop();

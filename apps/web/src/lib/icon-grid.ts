@@ -2,11 +2,13 @@ import type { Settings } from '@roamtab/shared';
 
 /**
  * 网格图标度量（参考 iTab 的紧凑排布）：
- * - 每个图标占一个接近正方形的格子，图标左右各留 8px 呼吸空间（悬停背景与名称不贴边）；
+ * - 每个图标占一个接近正方形的格子，图标左右各留 6px 呼吸空间，默认 1100px 宽度下每行可放 16 个；
  * - 行数/列间距由设置里的 gapX / gapY 控制，默认值下横向节奏约为图标大小的 1.5 倍；
  * - 名称紧贴图标下方 4px，行高只包含图标 + 名称，不再额外叠加多余的空白。
  */
-export const GRID_TILE_PAD_X = 8;
+export const GRID_TILE_PAD_X = 6;
+/** 每行最多展示的图标列数（超宽屏或小图标时也不会超过 16 列） */
+export const MAX_GRID_COLUMNS = 16;
 /** 图标与名称之间的间距 */
 export const ICON_LABEL_GAP = 4;
 

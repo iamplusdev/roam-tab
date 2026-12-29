@@ -169,15 +169,47 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   removeNode: async (id) => {
-    const previous = get().nodes;
-    // 乐观移除；文件夹的子节点由服务端提升到根级，随后静默拉取一次以同步真实结果
-    set({ nodes: previous.filter((n) => n.id !== id), error: null });
+    const snapshot = get().nodes;
+    const target = snapshot.find((n) => n.id === id);
+    if (!target) return false;
+
+    // 乐观移除：本地先移除图标；文件夹的直接子节点按服务端规则提升到同分组根级末尾
+    const children =
+      target.type === 'folder' ? snapshot.filter((n) => n.parentId === id) : [];
+    let nextNodes = snapshot.filter((n) => n.id !== id);
+    if (children.length > 0) {
+      const groupId = target.groupId ?? null;
+      const rootMax = nextNodes
+        .filter((n) => n.parentId === null && (n.groupId ?? null) === groupId)
+        .reduce((max, n) => Math.max(max, n.orderIndex), -1);
+      const promoted = new Map(
+        children
+          .slice()
+          .sort((a, b) => a.orderIndex - b.orderIndex || a.id.localeCompare(b.id))
+          .map((child, i) => [
+            child.id,
+            { ...child, parentId: null, groupId: groupId ?? undefined, orderIndex: rootMax + 1 + i },
+          ]),
+      );
+      nextNodes = nextNodes.map((n) => promoted.get(n.id) ?? n);
+    }
+    set({ nodes: nextNodes, error: null });
     try {
       await api.deleteNode(id);
-      await get().load({ silent: true });
+      // 不再每次删除都全量拉取：服务端变更通过 SSE 合并去抖后统一刷新一次，
+      // 连续快速删除时不会反复覆盖整份节点列表导致卡顿
       return true;
     } catch (err) {
-      set({ nodes: previous, error: errMsg(err, '删除失败') });
+      // 删除失败：恢复被删节点及被提升子节点的原归属
+      set((s) => {
+        const byId = new Map(snapshot.map((n) => [n.id, n]));
+        const restored = s.nodes.map((n) => {
+          const orig = byId.get(n.id);
+          return orig && orig.parentId === id ? orig : n;
+        });
+        if (!restored.some((n) => n.id === id)) restored.push(target);
+        return { nodes: restored, error: errMsg(err, '删除失败') };
+      });
       return false;
     }
   },

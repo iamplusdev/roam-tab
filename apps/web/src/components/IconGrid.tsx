@@ -19,7 +19,7 @@ import {
   type DragMoveEvent,
 } from '@dnd-kit/core';
 import { SortableContext, rectSortingStrategy, arrayMove, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
-import { Plus } from 'lucide-react';
+import { Move, Plus } from 'lucide-react';
 import { DEFAULT_GROUP_ID, pickNodeAddress, type IconGroup, type Node } from '@roamtab/shared';
 import { useAppStore } from '../store/useAppStore';
 import { useCurrentNetworkScope, useNetworkReachability } from '../lib/network-env';
@@ -32,7 +32,7 @@ import { GroupDropBar, GROUP_DROP_PREFIX } from './GroupDropBar';
 import { buildGridSlots, gridSlotAtPoint, gridCellRect } from '../lib/grid-slots';
 import { useGridColumns } from '../lib/useGridColumns';
 import { BlankMenu } from './BlankMenu';
-import { getIconGridMetrics } from '../lib/icon-grid';
+import { getIconGridMetrics, MAX_GRID_COLUMNS } from '../lib/icon-grid';
 
 // 网址导航目录（约 31KB 站点数据）与编辑弹窗只在用户打开时加载，不占首屏
 const AddIconDialog = lazy(() =>
@@ -160,7 +160,9 @@ function RootGrid({
   onContextMenu,
   children,
 }: RootGridProps) {
-  const { ref: colsRef, cols: maxCols, width } = useGridColumns<HTMLDivElement>(minCellWidth, colGap);
+  const { ref: colsRef, cols: measuredCols, width } = useGridColumns<HTMLDivElement>(minCellWidth, colGap);
+  // 每行最多 16 个图标：超宽屏或缩小图标时也不会继续增加列数
+  const maxCols = isList ? measuredCols : Math.min(MAX_GRID_COLUMNS, measuredCols);
   const { setNodeRef } = useDroppable({ id: ROOT_GRID_ID });
   const setRef = useCallback(
     (el: HTMLDivElement | null) => {
@@ -219,6 +221,8 @@ export function IconGrid() {
   const [adding, setAdding] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
+  /** 编辑模式：拖动图标快速调整位置，图标右上角 × 快速删除，点击不打开链接 */
+  const [editMode, setEditMode] = useState(false);
   const [groupDialog, setGroupDialog] = useState<{ mode: 'create' } | { mode: 'rename'; group: IconGroup } | null>(null);
   const [blankMenu, setBlankMenu] = useState<
     { x: number; y: number; scope: 'root' } | { x: number; y: number; scope: 'folder'; folder: Node } | null
@@ -276,9 +280,9 @@ export function IconGrid() {
   }, []);
 
   const sensors = useSensors(
-    // 鼠标：移动超过 6px 才进入拖拽；触摸：交给 TouchSensor，轻扫可正常滚动页面，按住约 0.2s 后拖动图标
-    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 8 } }),
+    // 鼠标：移动超过 6px 才进入拖拽（编辑模式 2px，方便快速移动）；触摸：长按约 0.2s 后拖动图标
+    useSensor(MouseSensor, { activationConstraint: { distance: editMode ? 2 : 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: editMode ? 80 : 200, tolerance: 8 } }),
     useSensor(KeyboardSensor, {
       coordinateGetter: sortableKeyboardCoordinates,
       // Space 启动键盘拖拽；Enter 留给按钮默认行为（打开链接 / 展开文件夹）
@@ -289,6 +293,15 @@ export function IconGrid() {
       },
     }),
   );
+
+  useEffect(() => {
+    if (!editMode) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setEditMode(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [editMode]);
 
   useEffect(() => {
     const handler = () => setPickerOpen(true);
@@ -338,7 +351,7 @@ export function IconGrid() {
   useEffect(() => {
     if (groups.length <= 1) return;
     const onWheel = (e: WheelEvent) => {
-      if (activeId) return;
+      if (activeId || editMode) return;
       const target = e.target instanceof Element ? e.target : null;
       if (
         target?.closest(
@@ -365,7 +378,7 @@ export function IconGrid() {
     };
     window.addEventListener('wheel', onWheel, { passive: false });
     return () => window.removeEventListener('wheel', onWheel);
-  }, [groups, activeGroupKey, setActiveGroup, activeId]);
+  }, [groups, activeGroupKey, setActiveGroup, activeId, editMode]);
   const childrenOf = useMemo(() => {
     const map = new Map<string, Node[]>();
     for (const n of nodes) {
@@ -402,6 +415,7 @@ export function IconGrid() {
   }, []);
 
   const openNode = (node: Node) => {
+    if (editMode) return;
     if (node.type === 'folder') {
       toggleFolderSolo(node.id);
       return;
@@ -650,6 +664,12 @@ export function IconGrid() {
   }, [freeLayout]);
 
   const closeMenu = useCallback(() => setMenu(null), []);
+  const quickDelete = useCallback(
+    (node: Node) => {
+      void removeNode(node.id);
+    },
+    [removeNode],
+  );
   const rootItems = roots.map((n) => n.id);
 
   // 自动整理：把容器内的图标按当前顺序紧凑地重新占据 0..n-1 格子（消除空位）
@@ -769,7 +789,27 @@ export function IconGrid() {
       }}
       onDragEnd={(event) => void handleDragEnd(event)}
     >
-      <div ref={gridAreaRef}>
+      <div ref={gridAreaRef} data-edit-mode={editMode ? '' : undefined}>
+        {editMode && (
+          <div
+            data-edit-bar=""
+            role="status"
+            className="fixed left-1/2 top-[max(0.75rem,env(safe-area-inset-top))] z-40 flex -translate-x-1/2 items-center gap-2 rounded-full border border-white/25 bg-slate-900/55 px-3 py-1.5 text-xs font-medium text-white shadow-[0_10px_28px_-12px_rgba(6,24,48,0.65)] backdrop-blur-xl"
+          >
+            <Move size={14} className="shrink-0" />
+            <span className="whitespace-nowrap">编辑模式</span>
+            <span className="hidden whitespace-nowrap text-white/70 sm:inline">
+              拖动图标调整位置 · 点右上角 × 快速删除
+            </span>
+            <button
+              type="button"
+              onClick={() => setEditMode(false)}
+              className="ml-1 shrink-0 rounded-full bg-white/90 px-2.5 py-1 text-[11px] font-medium text-slate-800 transition hover:bg-white active:scale-95"
+            >
+              完成
+            </button>
+          </div>
+        )}
         <SortableContext items={rootItems} strategy={rectSortingStrategy}>
           <RootGrid
             minCellWidth={isList ? 1 : cellMin}
@@ -803,6 +843,8 @@ export function IconGrid() {
                   onOpen={openNode}
                   onToggleFolder={toggleFolderSolo}
                   onContextMenu={(n, x, y) => setMenu({ node: n, x, y })}
+                  editMode={editMode}
+                  onQuickDelete={quickDelete}
                 />
               ) : (
                 <div key={`gap-${slot}`} aria-hidden data-grid-gap={slot} className="pointer-events-none" />
@@ -922,6 +964,8 @@ export function IconGrid() {
               setMenu(null);
               setBlankMenu({ x, y, scope: 'folder', folder: f });
             }}
+            editMode={editMode}
+            onQuickDelete={quickDelete}
           />
         ))}
 
@@ -964,6 +1008,11 @@ export function IconGrid() {
           onClose={closeMenu}
           onEdit={() => {
             setEditing(menu.node);
+            setMenu(null);
+          }}
+          editMode={editMode}
+          onToggleEditMode={() => {
+            setEditMode((v) => !v);
             setMenu(null);
           }}
           onOpenUrl={openLinkUrl}

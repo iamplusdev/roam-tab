@@ -311,7 +311,7 @@ export const DEFAULT_SETTINGS: Settings = {
     opacity: 0.4,
   },
   icons: {
-    // 默认值按 iTab 的紧凑网格调校：46px 图标 + 8px 间距，1100px 宽下每行约 15 个图标
+    // 默认值按 iTab 的紧凑网格调校：46px 图标 + 8px 间距，1100px 宽下每行最多 16 个图标
     size: 46,
     shape: 'rounded',
     radius: 12,

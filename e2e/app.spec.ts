@@ -660,4 +660,105 @@ test.describe('RoamTab 核心链路', () => {
       }
     }
   });
+
+  test('每行最多 16 个图标，超宽或小图标也不超过 16 列', async ({ page, request }) => {
+    const columns = () =>
+      page.evaluate(() => {
+        const el = document.querySelector<HTMLElement>('[data-grid="root"]');
+        return el ? getComputedStyle(el).gridTemplateColumns.split(' ').filter(Boolean).length : 0;
+      });
+    try {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto('/');
+      await expect(page.locator('[data-grid="root"]')).toBeVisible();
+      // 默认 46px 图标 + 8px 间距 + 1100px 最大宽度下每行 16 列
+      await expect.poll(columns).toBe(16);
+
+      // 超宽 + 小图标设置：列数仍被限制在 16
+      await request.put('/api/settings', {
+        data: { icons: { size: 32, gapX: 4, maxWidth: 2400, maxWidthUnit: 'px' } },
+      });
+      await expect
+        .poll(async () => {
+          const body = (await (await request.get('/api/settings')).json()) as { icons?: { maxWidth?: number } };
+          return body.icons?.maxWidth;
+        })
+        .toBe(2400);
+      await page.reload();
+      await expect.poll(columns).toBe(16);
+    } finally {
+      await request.put('/api/settings', {
+        data: { icons: { size: 46, gapX: 8, gapY: 8, maxWidth: 1100, maxWidthUnit: 'px' } },
+      });
+    }
+  });
+
+  test('编辑模式：右键进入，点击不打开，拖动调整位置，右上角 × 快速删除', async ({ page, request }) => {
+    const mk = async (name: string, url: string) => {
+      const res = await request.post('/api/nodes', { data: { name, type: 'link', url } });
+      expect(res.ok()).toBeTruthy();
+      return (await res.json()) as { id: string; orderIndex: number };
+    };
+    const a = await mk('编辑模式A', 'https://edit-a.example.com');
+    const b = await mk('编辑模式B', 'https://edit-b.example.com');
+    const listNodes = async () =>
+      (await (await request.get('/api/nodes')).json()) as Array<{ id: string; orderIndex: number }>;
+    const center = async (id: string) => {
+      const box = await page.locator(`[data-tile="${id}"] [data-icon-box]`).boundingBox();
+      if (!box) throw new Error('图标不可见');
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    };
+    try {
+      await page.goto('/');
+      await expect(page.locator(`[data-tile="${a.id}"]`)).toBeVisible();
+
+      // 右键菜单：原「编辑」更名为「编辑信息」，新增「编辑模式」
+      await page.locator(`[data-tile="${a.id}"]`).click({ button: 'right' });
+      await expect(page.getByRole('menuitem', { name: '编辑信息' })).toBeVisible();
+      await page.getByRole('menuitem', { name: '编辑模式' }).click();
+      await expect(page.locator('[data-edit-bar]')).toBeVisible();
+      await expect(page.locator(`[data-quick-delete="${a.id}"]`)).toBeVisible();
+
+      // 编辑模式下点击图标不打开链接
+      await page.evaluate(() => {
+        const win = window as unknown as { __opened: string[] };
+        win.__opened = [];
+        window.open = ((url?: string | URL) => {
+          win.__opened.push(String(url));
+          return null;
+        }) as typeof window.open;
+      });
+      await page.locator(`[data-tile="${a.id}"]`).click();
+      await page.waitForTimeout(150);
+      expect(await page.evaluate(() => (window as unknown as { __opened: string[] }).__opened.length)).toBe(0);
+
+      // 拖动调整位置（把 A 拖到 B 上，交换格子顺序）
+      const beforeA = a.orderIndex;
+      const from = await center(a.id);
+      const to = await center(b.id);
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(from.x + 4, from.y, { steps: 2 });
+      await page.mouse.move(to.x, to.y, { steps: 8 });
+      await page.mouse.up();
+      await expect
+        .poll(async () => (await listNodes()).find((n) => n.id === a.id)?.orderIndex)
+        .toBeGreaterThan(beforeA);
+
+      // 点击右上角 × 快速删除 B
+      await page.locator(`[data-quick-delete="${b.id}"]`).click();
+      await expect(page.locator(`[data-tile="${b.id}"]`)).toHaveCount(0);
+      await expect
+        .poll(async () => (await listNodes()).some((n) => n.id === b.id))
+        .toBe(false);
+
+      // 点击「完成」退出编辑模式
+      await page.locator('[data-edit-bar] button').click();
+      await expect(page.locator('[data-edit-bar]')).toHaveCount(0);
+      await expect(page.locator('[data-quick-delete]')).toHaveCount(0);
+    } finally {
+      await request.delete(`/api/nodes/${a.id}`);
+      await request.delete(`/api/nodes/${b.id}`);
+    }
+  });
 });

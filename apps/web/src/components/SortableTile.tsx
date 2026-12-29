@@ -1,5 +1,5 @@
 import { useSortable } from '@dnd-kit/sortable';
-import { Folder, MoreHorizontal, Move } from 'lucide-react';
+import { Folder, MoreHorizontal, Move, X } from 'lucide-react';
 import type { Node } from '@roamtab/shared';
 import { useAppStore } from '../store/useAppStore';
 import { BuiltinIcon, hexToRgba, type IconBackgroundOverride } from './BuiltinIcon';
@@ -18,6 +18,10 @@ interface Props {
   dropState?: TileDropState;
   /** 铺满所在的网格单元格（网格布局下使用） */
   fill?: boolean;
+  /** 编辑模式：隐藏打开行为，右上角显示快速删除按钮 */
+  editMode?: boolean;
+  /** 编辑模式下点击右上角 × 快速删除 */
+  onQuickDelete?: (node: Node) => void;
 }
 
 export function TileContent({
@@ -53,7 +57,6 @@ export function TileContent({
   const folderBgStyle = bgOverride
     ? {
         background: hexToRgba(bgOverride.color, bgOverride.opacity),
-        borderColor: bgOverride.opacity > 0 ? 'rgba(255,255,255,0.6)' : 'transparent',
         boxShadow: bgOverride.opacity > 0 ? '0 10px 26px -10px rgba(0,0,0,0.45)' : 'none',
         backdropFilter: bgOverride.opacity > 0 ? 'blur(16px)' : undefined,
       }
@@ -62,16 +65,16 @@ export function TileContent({
   const iconBox = (
     <div
       data-icon-box=""
-      className="relative shrink-0 transition-transform duration-200 group-hover:scale-[1.04]"
+      className="relative shrink-0 transition-transform duration-200 ease-out group-hover:-translate-y-0.5 group-hover:scale-[1.06]"
       style={{ opacity: icons.opacity }}
     >
       {isFolder ? (
         <div
           style={folderBgStyle ? { width: size, height: size, borderRadius: boxRadius, ...folderBgStyle } : { width: size, height: size, borderRadius: boxRadius }}
-          className={`relative flex items-center justify-center overflow-hidden border ${
+          className={`relative flex items-center justify-center overflow-hidden ${
             bgOverride
               ? ''
-              : 'border-white/60 bg-gradient-to-br from-white/60 via-white/40 to-white/20 shadow-[0_10px_26px_-10px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.55)] backdrop-blur-xl'
+              : 'bg-white/20 shadow-[0_8px_20px_-10px_rgba(0,0,0,0.4)] backdrop-blur-xl'
           }`}
           onClick={(e) => {
             e.stopPropagation();
@@ -198,6 +201,8 @@ export function SortableTile({
   onContextMenu,
   dropState = null,
   fill = false,
+  editMode = false,
+  onQuickDelete,
 }: Props) {
   const layout = useAppStore((s) => s.settings.layout);
   const { icons } = useAppStore((s) => s.settings);
@@ -218,20 +223,19 @@ export function SortableTile({
 
   const expanded = node.type === 'folder' && node.isExpanded && !onGlass;
 
+  // 悬停只让图标本身轻抬放大，不再出现整块白色背景/描边卡片
   const layoutClass =
     layout === 'list'
-      ? 'flex w-full cursor-grab items-center justify-start rounded-2xl border border-white/10 bg-white/[0.07] px-3 py-2 backdrop-blur-md transition-colors duration-200 hover:border-white/20 hover:bg-white/[0.13]'
-      : `flex cursor-grab flex-col items-center justify-center rounded-2xl border p-0 transition-all duration-200 ${
-          expanded
-            ? 'border-white/40 bg-white/[0.16] shadow-[0_14px_34px_-18px_rgba(6,24,48,0.55),inset_0_1px_0_rgba(255,255,255,0.35)]'
-            : 'border-transparent hover:border-white/15 hover:bg-white/[0.10]'
+      ? 'flex w-full cursor-grab items-center justify-start rounded-2xl bg-white/[0.05] px-3 py-2 backdrop-blur-md transition-colors duration-200 hover:bg-white/[0.10]'
+      : `flex cursor-grab flex-col items-center justify-center rounded-2xl p-0 transition-colors duration-200 ${
+          expanded ? 'bg-white/[0.08]' : ''
         }`;
 
   const dropClass =
     dropState === 'into'
-      ? '!border-transparent bg-white/[0.18] ring-2 ring-white/80'
+      ? 'bg-white/[0.16] ring-2 ring-white/80'
       : dropState === 'candidate'
-        ? '!border-white/40 bg-white/[0.14]'
+        ? 'bg-white/[0.12] ring-1 ring-white/40'
         : '';
 
   const title =
@@ -247,7 +251,9 @@ export function SortableTile({
         type="button"
         {...attributes}
         {...listeners}
-        onClick={() => onOpen(node)}
+        onClick={() => {
+          if (!editMode) onOpen(node);
+        }}
         onContextMenu={(e) => {
           e.preventDefault();
           onContextMenu(node, e.clientX, e.clientY);
@@ -285,14 +291,49 @@ export function SortableTile({
             node={node}
             childNodes={childNodes}
             onGlass={onGlass}
-            onToggleFolder={onToggleFolder}
+            onToggleFolder={editMode ? () => undefined : onToggleFolder}
             fluid={fill}
           />
         )}
       </button>
 
+      {/* 编辑模式：图标右上角的小叉号，按下即删除（不触发拖拽与打开）。
+          用 pointerdown 而不是 click：拖拽结束后的 50ms 内 dnd-kit 会在 document 上吞掉 click，
+          按下即删可避免刚拖完马上点 × 被忽略 */}
+      {editMode && !isDragging && (
+        <button
+          type="button"
+          data-quick-delete={node.id}
+          aria-label={`快速删除 ${node.name}`}
+          title="快速删除"
+          onPointerDown={(e) => {
+            if (e.button !== 0) return;
+            e.preventDefault();
+            e.stopPropagation();
+            onQuickDelete?.(node);
+          }}
+          onClick={(e) => {
+            // 键盘触发（Enter/Space）时浏览器派发 detail=0 的 click；鼠标/触摸已由 pointerdown 处理
+            if (e.detail !== 0) return;
+            e.preventDefault();
+            e.stopPropagation();
+            onQuickDelete?.(node);
+          }}
+          style={
+            layout === 'list'
+              ? undefined
+              : { left: `calc(50% + ${Math.round(iconSize / 2) - 10}px)`, top: -4 }
+          }
+          className={`absolute z-30 flex h-5 w-5 items-center justify-center rounded-full bg-red-500 text-white shadow-[0_2px_8px_rgba(0,0,0,0.35)] ring-2 ring-white/85 transition hover:bg-red-600 active:scale-90 ${
+            layout === 'list' ? 'right-2 top-1/2 -translate-y-1/2' : ''
+          }`}
+        >
+          <X size={12} strokeWidth={3} />
+        </button>
+      )}
+
       {/* 触摸设备上无法右键：在图标右上角叠一枚低调的更多操作按钮，点按打开同一份菜单（窄屏为底部操作面板） */}
-      {!isDragging && (
+      {!isDragging && !editMode && (
         <button
           type="button"
           aria-label={`${node.name} 更多操作`}
