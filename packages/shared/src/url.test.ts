@@ -162,6 +162,22 @@ describe('链接地址范围与规范化', () => {
     expect(pickNodeAddress(node, 'public4')).toEqual({ scope: 'public4', url: 'https://v4.example.com' });
     expect(pickNodeAddress(node, 'public6')).toEqual({ scope: 'public6', url: 'https://v6.example.com' });
     expect(pickNodeAddress(node, 'mesh')).toEqual({ scope: 'mesh', url: 'http://100.64.0.10:8096' });
+    // 当前环境（自动检测 / 手动指定）优先于其它可达范围的更低延迟
+    expect(
+      pickNodeAddress(node, 'lan', { lan: 320, public4: 12, public6: 20, mesh: 40 }),
+    ).toEqual({ scope: 'lan', url: 'http://192.168.1.10:8096' });
+    // 当前环境未配置地址时，回退到可达范围中延迟最低的地址
+    expect(
+      pickNodeAddress(
+        {
+          url: 'https://v4.example.com',
+          network: 'public4',
+          urls: { public4: 'https://v4.example.com', public6: 'https://v6.example.com' },
+        },
+        'lan',
+        { lan: 320, public4: 80, public6: 12 },
+      ),
+    ).toEqual({ scope: 'public6', url: 'https://v6.example.com' });
     // 未手动指定 / 离线时：局域网优先，其次外网V4、外网V6，最后组网
     expect(pickNodeAddress(node)).toEqual({ scope: 'lan', url: 'http://192.168.1.10:8096' });
     expect(pickNodeAddress(node, 'offline')).toEqual({ scope: 'lan', url: 'http://192.168.1.10:8096' });

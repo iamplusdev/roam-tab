@@ -199,17 +199,13 @@ export function BuiltinIcon({
             ? {
                 ...style,
                 backgroundColor: hexToRgba(background.color, background.opacity),
-                borderColor: transparent ? 'transparent' : 'rgba(255,255,255,0.2)',
                 boxShadow: softShadow,
                 filter: transparent ? 'drop-shadow(0 2px 5px rgba(4,18,38,0.35))' : undefined,
               }
-            : style
+            : // 图片类图标（favicon / 上传）默认不加白底与内边距，避免图标外多出一圈底板
+              { ...style, filter: 'drop-shadow(0 3px 7px rgba(4,18,38,0.32))' }
         }
-        className={`object-contain ${
-          background
-            ? `border ${transparent ? '' : 'shadow-[0_6px_16px_-6px_rgba(0,0,0,0.45)]'}`
-            : 'border border-white/20 bg-white shadow-[0_6px_16px_-6px_rgba(0,0,0,0.45)]'
-        } ${size >= 28 ? 'p-1' : 'p-0.5'}`}
+        className="object-contain"
         onError={() => setFailed(true)}
       />
     );

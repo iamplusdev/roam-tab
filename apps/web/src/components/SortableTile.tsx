@@ -1,10 +1,10 @@
 import { useSortable } from '@dnd-kit/sortable';
-import { Folder, FolderPlus, MoreHorizontal } from 'lucide-react';
+import { Folder, MoreHorizontal, Move } from 'lucide-react';
 import type { Node } from '@roamtab/shared';
 import { useAppStore } from '../store/useAppStore';
 import { BuiltinIcon, hexToRgba, type IconBackgroundOverride } from './BuiltinIcon';
 
-export type TileDropState = 'group' | 'candidate' | 'into' | 'folder-candidate' | null;
+export type TileDropState = 'candidate' | 'into' | null;
 
 interface Props {
   node: Node;
@@ -208,7 +208,7 @@ export function SortableTile({
   });
 
   // 拖拽时网格不实时位移（不使用 sortable 的 transform）：落点完全由指针命中的格子/图标决定，
-  // 避免图标在拖动中互相挤动导致落点漂移、误触合并文件夹
+  // 避免图标在拖动中互相挤动导致落点漂移
   const style = {
     // 拖动中的图标本体由 DragOverlay 浮起，原位只留一块灰色磨砂占位（iTab 风格）
     opacity: 1,
@@ -228,18 +228,16 @@ export function SortableTile({
         }`;
 
   const dropClass =
-    dropState === 'group'
-      ? '!border-transparent bg-white/[0.16] shadow-[0_12px_32px_-10px_rgba(0,0,0,0.5)] ring-2 ring-accent'
-      : dropState === 'into'
-        ? '!border-transparent bg-white/[0.18] ring-2 ring-white/80'
-        : dropState === 'candidate' || dropState === 'folder-candidate'
-          ? '!border-white/40 bg-white/[0.14]'
-          : '';
+    dropState === 'into'
+      ? '!border-transparent bg-white/[0.18] ring-2 ring-white/80'
+      : dropState === 'candidate'
+        ? '!border-white/40 bg-white/[0.14]'
+        : '';
 
   const title =
     node.type === 'folder'
       ? `${node.name}（点击展开或收起，拖动可移动）`
-      : `${node.name}（拖动排序；按住停留片刻可合并为文件夹）`;
+      : `${node.name}（拖动可移动或排序；右键可合并为文件夹）`;
 
   return (
     <div className={`relative ${fill ? 'h-full w-full' : 'w-full'}`}>
@@ -259,11 +257,6 @@ export function SortableTile({
         data-folder-tile={node.type === 'folder' && !onGlass ? node.id : undefined}
         data-tile={node.id}
       >
-        {dropState === 'group' && (
-          <span className="animate-pop-in pointer-events-none absolute -top-2.5 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full bg-accent px-2 py-0.5 text-[10px] font-medium text-white shadow-lg">
-            <FolderPlus size={11} /> 松开合并为文件夹
-          </span>
-        )}
         {dropState === 'into' && (
           <span className="animate-pop-in pointer-events-none absolute -top-2.5 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full bg-white px-2 py-0.5 text-[10px] font-medium text-slate-800 shadow-lg">
             <Folder size={11} /> 松开移入文件夹
@@ -271,12 +264,7 @@ export function SortableTile({
         )}
         {dropState === 'candidate' && (
           <span className="animate-pop-in pointer-events-none absolute -top-2.5 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-medium text-slate-600 shadow-lg">
-            <FolderPlus size={11} /> 按住停留可合并
-          </span>
-        )}
-        {dropState === 'folder-candidate' && (
-          <span className="animate-pop-in pointer-events-none absolute -top-2.5 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-medium text-slate-600 shadow-lg">
-            <Folder size={11} /> 按住停留可移入
+            <Move size={11} /> 松开移动到此
           </span>
         )}
         {isDragging ? (

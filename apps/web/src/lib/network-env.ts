@@ -83,17 +83,22 @@ export function useNetworkLatency(scope: NetworkScope): number | null {
 }
 
 /**
- * 各范围实测延迟（供地址选择使用）：有值的范围视为可达，
- * 点击图标时会在可达范围内选择延迟最低的地址。
+ * 各范围实测延迟：有值的范围视为可达，
+ * 当前检测环境未配置对应地址时，在可达范围内兜底选择延迟最低的地址。
  * 由客户端 IP 推断出的范围已在 analyzeNetworkEnv 中写入延迟兜底，这里无需再限制范围。
  */
 export function useNetworkReachability(): NetworkReachability {
   return useNetworkEnvStore((s) => s.latencies);
 }
 
-/** 用户手动指定的范围（自动识别时返回 null，不会让"当前环境"越过统一优先级） */
-export function useNetworkOverride(): NetworkScope | null {
-  return useNetworkEnvStore((s) => s.override);
+/**
+ * 当前生效的网络范围（手动指定优先，否则为系统自动检测结果）；
+ * 尚未完成检测或离线时返回 null，由地址选择按可达性与优先级兜底。
+ */
+export function useCurrentNetworkScope(): NetworkScope | null {
+  return useNetworkEnvStore((s) =>
+    s.override ?? (s.detected && s.detected !== 'offline' ? s.detected : null),
+  );
 }
 
 /** 延迟展示文案：未配置或不可达显示 — */

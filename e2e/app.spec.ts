@@ -471,13 +471,13 @@ test.describe('RoamTab 核心链路', () => {
     }
   });
 
-  test('网络扫描：点击图标按延迟最低的可达地址打开', async ({ page, request }) => {
+  test('网络扫描：点击图标优先使用当前检测网络环境的地址', async ({ page, request }) => {
     await request.put('/api/settings', {
       data: { network: { lan: 'http://192.168.60.10:3001', public4: 'https://fast.example.com' } },
     });
     const created = await request.post('/api/nodes', {
       data: {
-        name: 'E2E 延迟选择',
+        name: 'E2E 环境选择',
         type: 'link',
         url: 'https://fast.example.com',
         network: 'public4',
@@ -486,7 +486,7 @@ test.describe('RoamTab 核心链路', () => {
     });
     const node = (await created.json()) as { id: string };
     try {
-      // 局域网探测明显慢于外网V4，验证点击图标选择延迟更低的地址
+      // 局域网与可达外网V4 同时可达：当前检测环境为局域网（即使外网延迟更低），点击图标应打开局域网地址
       await page.route(/^http:\/\/192\.168\.60\.10(:\d+)?\/.*/, async (route) => {
         await new Promise((r) => setTimeout(r, 350));
         await route.fulfill({ status: 200, contentType: 'text/plain', body: 'ok' });
@@ -500,6 +500,7 @@ test.describe('RoamTab 核心链路', () => {
       await expect
         .poll(async () => Number(await page.locator('[data-network-env]').getAttribute('data-network-latency')))
         .toBeGreaterThan(200);
+      await expect(page.locator('[data-network-env]')).toHaveAttribute('data-network-env', 'lan');
       await page.evaluate(() => {
         const win = window as unknown as { __opened: string[] };
         win.__opened = [];
@@ -513,7 +514,7 @@ test.describe('RoamTab 核心链路', () => {
         .poll(() => page.evaluate(() => (window as unknown as { __opened: string[] }).__opened.length))
         .toBe(1);
       const opened = await page.evaluate(() => (window as unknown as { __opened: string[] }).__opened[0]);
-      expect(opened).toMatch(/^https:\/\/fast\.example\.com\/?$/);
+      expect(opened).toMatch(/^http:\/\/192\.168\.60\.10:8096\/?$/);
     } finally {
       await request.delete(`/api/nodes/${node.id}`);
       await request.put('/api/settings', {
@@ -558,25 +559,26 @@ test.describe('RoamTab 核心链路', () => {
     }
   });
 
-  test('拖拽：快速经过不误合并/误入文件夹，稳定停留才合并与移入', async ({ page, request }) => {
+  test('拖拽：自由移动不误合并，拖到文件夹直接移入，右键合并为文件夹', async ({ page, request }) => {
     const mk = async (data: Record<string, unknown>) => {
       const res = await request.post('/api/nodes', { data });
       expect(res.ok()).toBeTruthy();
-      return (await res.json()) as { id: string };
+      return (await res.json()) as { id: string; orderIndex: number };
     };
     const a = await mk({ name: '拖拽A', type: 'link', url: 'https://a.example.com' });
     const b = await mk({ name: '拖拽B', type: 'link', url: 'https://b.example.com' });
     const c = await mk({ name: '拖拽C', type: 'link', url: 'https://c.example.com' });
     const folder = await mk({ name: '拖拽文件夹', type: 'folder', isExpanded: false });
+    // 额外创建一个图标后删除，留出同一行中间的空格子用于验证自由落位
+    const gap = await mk({ name: '拖拽空位', type: 'link', url: 'https://gap.example.com' });
     let mergedId: string | null = null;
     const center = async (id: string) => {
       const box = await page.locator(`[data-tile="${id}"] [data-icon-box]`).boundingBox();
       if (!box) throw new Error('图标不可见');
       return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
     };
-    const dragTo = async (fromId: string, toId: string) => {
+    const dragTo = async (fromId: string, to: { x: number; y: number }) => {
       const from = await center(fromId);
-      const to = await center(toId);
       await page.mouse.move(from.x, from.y);
       await page.mouse.down();
       await page.mouse.move(from.x + 12, from.y, { steps: 3 });
@@ -588,55 +590,72 @@ test.describe('RoamTab 核心链路', () => {
         type: string;
         name: string;
         parentId: string | null;
+        orderIndex: number;
       }>;
     try {
       await page.goto('/');
       await expect(page.locator(`[data-tile="${a.id}"]`)).toBeVisible();
+      // 记录空位原坐标后删除该图标，网格保留空格子
+      await expect(page.locator(`[data-tile="${gap.id}"]`)).toBeVisible();
+      const gapCenter = await center(gap.id);
+      await request.delete(`/api/nodes/${gap.id}`);
+      await expect(page.locator(`[data-tile="${gap.id}"]`)).toHaveCount(0);
+      const before = await listNodes();
+      const orderA = before.find((n) => n.id === a.id)!.orderIndex;
 
-      // 快速拖到另一链接上松手：只排序，不合并文件夹
-      await dragTo(a.id, b.id);
-      await page.waitForTimeout(150);
+      // 拖到另一个链接图标上并停留 1.2s 后松手：只移动位置，不合并为文件夹
+      await dragTo(a.id, await center(b.id));
+      await expect(page.getByText('松开移动到此')).toBeVisible({ timeout: 2000 });
+      await page.waitForTimeout(1200);
       await page.mouse.up();
       await page.waitForTimeout(400);
       let nodes = await listNodes();
       expect(nodes.filter((n) => n.type === 'folder')).toHaveLength(1);
       expect(nodes.find((n) => n.id === a.id)?.parentId).toBeNull();
       expect(nodes.find((n) => n.id === b.id)?.parentId).toBeNull();
+      expect(nodes.find((n) => n.id === a.id)?.orderIndex).not.toBe(orderA);
 
-      // 在目标图标上稳定停留 1s：出现合并提示，松手合并并弹出命名弹窗
-      await dragTo(a.id, b.id);
-      await expect(page.getByText('松开合并为文件夹')).toBeVisible({ timeout: 2500 });
+      // 拖到空白格子（自由布局）：放入被删除图标留下的空位，原格子保留为空
+      await dragTo(c.id, gapCenter);
+      await page.waitForTimeout(150);
       await page.mouse.up();
-      await expect(page.getByRole('dialog')).toBeVisible({ timeout: 3000 });
-      await page.keyboard.press('Escape');
-      await page.waitForTimeout(200);
-      const collapse = page.locator('button[aria-label="收起文件夹"]');
-      if (await collapse.count()) await collapse.first().click();
-      await page.waitForTimeout(300);
+      await expect
+        .poll(async () => (await listNodes()).find((n) => n.id === c.id)?.orderIndex)
+        .toBe(gap.orderIndex);
+      expect((await listNodes()).some((n) => n.id !== c.id && n.orderIndex === gap.orderIndex)).toBe(false);
+
+      // 直接拖到文件夹图标上松手：立即移入文件夹（无需停留）
+      await dragTo(c.id, await center(folder.id));
+      await expect(page.getByText('松开移入文件夹')).toBeVisible({ timeout: 1500 });
+      await page.mouse.up();
+      await expect
+        .poll(async () => (await listNodes()).find((n) => n.id === c.id)?.parentId)
+        .toBe(folder.id);
+
+      // 右键「合并为文件夹…」显式选择另一个链接图标
+      await page.locator(`[data-tile="${a.id}"]`).click({ button: 'right' });
+      await page.getByRole('menuitem', { name: /合并为文件夹/ }).click();
+      const mergeDialog = page.getByRole('dialog', { name: '合并为文件夹' });
+      await expect(mergeDialog).toBeVisible();
+      await mergeDialog.getByRole('button', { name: /拖拽B/ }).click();
+      await expect
+        .poll(async () => {
+          const list = await listNodes();
+          return list.find((n) => n.type === 'folder' && n.name !== '拖拽文件夹')?.id ?? null;
+        })
+        .not.toBeNull();
       nodes = await listNodes();
       const merged = nodes.find((n) => n.type === 'folder' && n.name !== '拖拽文件夹');
       expect(merged).toBeTruthy();
       mergedId = merged!.id;
       expect(nodes.find((n) => n.id === a.id)?.parentId).toBe(mergedId);
       expect(nodes.find((n) => n.id === b.id)?.parentId).toBe(mergedId);
-
-      // 快速拖到文件夹图标上松手：不移入
-      await dragTo(c.id, folder.id);
-      await page.waitForTimeout(120);
-      await page.mouse.up();
-      await page.waitForTimeout(400);
-      nodes = await listNodes();
-      expect(nodes.find((n) => n.id === c.id)?.parentId).toBeNull();
-
-      // 在文件夹图标上稳定停留 0.6s：出现移入提示，松手移入文件夹
-      await dragTo(c.id, folder.id);
-      await expect(page.getByText('松开移入文件夹')).toBeVisible({ timeout: 2500 });
-      await page.mouse.up();
-      await expect
-        .poll(async () => (await listNodes()).find((n) => n.id === c.id)?.parentId)
-        .toBe(folder.id);
+      // 合并后弹出命名弹窗
+      await expect(page.getByRole('dialog')).toBeVisible({ timeout: 3000 });
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(200);
     } finally {
-      for (const id of [a.id, b.id, c.id, folder.id, mergedId]) {
+      for (const id of [a.id, b.id, c.id, folder.id, gap.id, mergedId]) {
         if (id) await request.delete(`/api/nodes/${id}`);
       }
     }

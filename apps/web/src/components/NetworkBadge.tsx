@@ -13,10 +13,10 @@ const ENV_META: Record<
   NetworkEnv,
   { label: string; hint: string; Icon: typeof Globe; dot: string }
 > = {
-  lan: { label: '局域网', hint: '已连上内网，点击图标时按实测延迟选择可达地址', Icon: Wifi, dot: 'bg-emerald-400' },
-  public4: { label: '外网V4', hint: '当前通过 IPv4 公网访问，点击图标时按实测延迟选择可达地址', Icon: Globe, dot: 'bg-sky-400' },
-  public6: { label: '外网V6', hint: '已探测到 IPv6 外网，点击图标时按实测延迟选择可达地址', Icon: Globe2, dot: 'bg-cyan-400' },
-  mesh: { label: '组网', hint: '已探测到组网，点击图标时按实测延迟选择可达地址', Icon: Network, dot: 'bg-violet-400' },
+  lan: { label: '局域网', hint: '已连上内网，点击图标时优先使用局域网地址', Icon: Wifi, dot: 'bg-emerald-400' },
+  public4: { label: '外网V4', hint: '当前通过 IPv4 公网访问，点击图标时优先使用外网V4地址', Icon: Globe, dot: 'bg-sky-400' },
+  public6: { label: '外网V6', hint: '已探测到 IPv6 外网，点击图标时优先使用外网V6地址', Icon: Globe2, dot: 'bg-cyan-400' },
+  mesh: { label: '组网', hint: '已探测到组网，点击图标时优先使用组网地址', Icon: Network, dot: 'bg-violet-400' },
   offline: { label: '离线', hint: '当前设备未联网', Icon: WifiOff, dot: 'bg-red-400' },
 };
 
@@ -190,7 +190,7 @@ export function NetworkBadge() {
             );
           })}
           <div className="mt-1 border-t border-slate-100 px-2.5 pb-1.5 pt-1.5 text-[11px] leading-relaxed text-slate-400">
-            打开图标时在可达范围中选择延迟最低的地址（延迟相同按 局域网 → 外网V4 → 外网V6 → 组网）；手动指定范围时优先该范围。延迟为各范围最快可达地址的往返时间。
+            打开图标时优先使用当前检测到的网络环境（或手动指定范围）对应地址；该图标未配置该环境地址时，在可达范围中选择延迟最低的地址（相同时按 局域网 → 外网V4 → 外网V6 → 组网）。延迟为各范围最快可达地址的往返时间。
             <button
               type="button"
               onClick={() => {

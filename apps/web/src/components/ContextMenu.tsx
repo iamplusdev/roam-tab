@@ -12,6 +12,7 @@ import {
   Wifi,
   Network,
   FolderMinus,
+  FolderPlus,
 } from 'lucide-react';
 import {
   NETWORK_SCOPES,
@@ -23,7 +24,7 @@ import {
 import { BuiltinIcon } from './BuiltinIcon';
 import {
   useNetworkEnv,
-  useNetworkOverride,
+  useCurrentNetworkScope,
   useNetworkEnvStore,
   useNetworkReachability,
   formatLatency,
@@ -38,6 +39,8 @@ interface Props {
   onDelete: () => void;
   /** 仅文件夹：释放分组，把文件夹内图标拆开放回根级网格 */
   onUngroup?: () => void;
+  /** 仅根级链接：打开「合并为文件夹」选择弹窗 */
+  onMergeFolder?: () => void;
   /** 打开链接（未提供时默认新标签页打开） */
   onOpenUrl?: (url: string) => void;
 }
@@ -119,14 +122,14 @@ function useIsCompact(): boolean {
   return compact;
 }
 
-export function ContextMenu({ node, x, y, onClose, onEdit, onDelete, onUngroup, onOpenUrl }: Props) {
+export function ContextMenu({ node, x, y, onClose, onEdit, onDelete, onUngroup, onMergeFolder, onOpenUrl }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const compact = useIsCompact();
   /** 当前网络环境：在地址列表里标出默认会使用的那个地址 */
   const networkEnv = useNetworkEnv();
-  const networkOverride = useNetworkOverride();
+  const currentNetwork = useCurrentNetworkScope();
   const reachability = useNetworkReachability();
   const latencies = useNetworkEnvStore((s) => s.latencies);
   const [submenu, setSubmenu] = useState<SubmenuKind | null>(null);
@@ -361,7 +364,7 @@ export function ContextMenu({ node, x, y, onClose, onEdit, onDelete, onUngroup, 
 
   // ---------------- 移动端：底部操作面板 ----------------
   if (compact) {
-    const picked = node.type === 'link' ? pickNodeAddress(node, networkOverride, reachability) : null;
+    const picked = node.type === 'link' ? pickNodeAddress(node, currentNetwork, reachability) : null;
     const pickedLatency = picked ? latencies[picked.scope] ?? null : null;
     const subtitle =
       node.type === 'folder'
@@ -435,6 +438,10 @@ export function ContextMenu({ node, x, y, onClose, onEdit, onDelete, onUngroup, 
               <div className="space-y-2">
                 <div className="overflow-hidden rounded-2xl bg-slate-100/80">
                   {sheetRow(<Pencil size={16} />, '编辑', onEdit)}
+                  {onMergeFolder &&
+                    sheetRow(<FolderPlus size={16} />, '合并为文件夹…', onMergeFolder, {
+                      desc: '选择另一个链接图标合并为新文件夹',
+                    })}
                   {node.type === 'folder' &&
                     onUngroup &&
                     sheetRow(<FolderMinus size={16} />, '释放分组', onUngroup, {
@@ -558,6 +565,19 @@ export function ContextMenu({ node, x, y, onClose, onEdit, onDelete, onUngroup, 
       >
         <Pencil size={15} className="text-slate-400" /> 编辑
       </button>
+      {onMergeFolder && (
+        <button
+          type="button"
+          className={ITEM}
+          onMouseEnter={() => setSubmenu(null)}
+          onFocus={() => setSubmenu(null)}
+          onClick={onMergeFolder}
+          role="menuitem"
+          title="选择另一个链接图标合并为新文件夹"
+        >
+          <FolderPlus size={15} className="text-slate-400" /> 合并为文件夹…
+        </button>
+      )}
       {node.type === 'folder' && onUngroup && (
         <button
           type="button"

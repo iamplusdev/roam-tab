@@ -476,7 +476,7 @@ export function NodeDialog({ open, node, onClose, onBrowse }: Props) {
           </>
         ) : (
           <p className="mb-4 rounded-xl bg-slate-50 px-3.5 py-2.5 text-[12px] leading-relaxed text-slate-500">
-            文件夹可收纳链接图标：把图标拖到文件夹上即可移入。也可以把一个图标拖到另一个图标上停留片刻，直接合并成新文件夹。
+            文件夹可收纳链接图标：把图标拖到文件夹或文件夹面板上即可移入。合并新文件夹请右键根级链接图标选择「合并为文件夹…」。
           </p>
         )}
 
