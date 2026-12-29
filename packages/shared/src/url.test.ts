@@ -206,7 +206,7 @@ describe('链接地址范围与规范化', () => {
     expect(detectNetworkEnv(null, false)).toBe('offline');
   });
 
-  it('自动识别不插队：组网可达也不会越过局域网/外网，且跳过不可达范围', () => {
+  it('可达范围按延迟最低选择，延迟相同按优先级兜底，且跳过不可达范围', () => {
     const node = {
       url: 'https://v4.example.com',
       network: 'public4' as const,
@@ -219,13 +219,23 @@ describe('链接地址范围与规范化', () => {
     };
     // 只有组网可达时：节点没有其它可达范围地址，才落到组网（不会因环境是 mesh 直接插队）
     expect(pickNodeAddress(node, null, { mesh: 12 })).toEqual({ scope: 'mesh', url: 'http://100.64.0.10:8096' });
-    // 局域网不可达但有局域网地址时，按优先级选可达的外网V4，而不是配置里的 lan 地址
+    // 外网V4 与组网都可达时，按延迟最低选择组网
     expect(pickNodeAddress(node, null, { public4: 30, mesh: 8 })).toEqual({
+      scope: 'mesh',
+      url: 'http://100.64.0.10:8096',
+    });
+    // 局域网延迟高于外网V4 时，选择外网V4
+    expect(pickNodeAddress(node, null, { lan: 40, public4: 10 })).toEqual({
       scope: 'public4',
       url: 'https://v4.example.com',
     });
-    // 高优先级可达时优先局域网
+    // 延迟最低的局域网优先
     expect(pickNodeAddress(node, null, { lan: 3, public4: 30, mesh: 8 })).toEqual({
+      scope: 'lan',
+      url: 'http://192.168.1.10:8096',
+    });
+    // 延迟相同按统一优先级兜底
+    expect(pickNodeAddress(node, null, { lan: 12, public4: 12, mesh: 12 })).toEqual({
       scope: 'lan',
       url: 'http://192.168.1.10:8096',
     });

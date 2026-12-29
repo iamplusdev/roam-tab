@@ -41,9 +41,13 @@ describe('用网络配置生成容器访问地址', () => {
     expect(containerAddress('nas.example.com', 'public4', 8096)).toBe('https://nas.example.com:8096');
   });
 
-  it('基础地址已带端口或路径时原样返回，等待手动补充', () => {
-    expect(containerAddress('192.168.1.10:5666', 'lan', 8080)).toBe('http://192.168.1.10:5666');
+  it('基础地址已带端口时用容器端口替换，带路径的反代地址原样返回', () => {
+    expect(containerAddress('192.168.1.10:5666', 'lan', 8080)).toBe('http://192.168.1.10:8080');
+    expect(containerAddress('192.168.1.10:3001', 'lan', 80)).toBe('http://192.168.1.10');
+    expect(containerAddress('[240e:3b7::1]:3001', 'public6', 8080)).toBe('https://[240e:3b7::1]:8080');
+    expect(containerAddress('https://nas.example.com:5666/app', 'public4', 8080)).toBe('https://nas.example.com:5666/app');
     expect(containerAddress('https://nas.example.com/app', 'public4', 8080)).toBe('https://nas.example.com/app');
+    expect(containerAddress('192.168.1.10:5666', 'lan')).toBe('http://192.168.1.10:5666');
     expect(containerAddress('', 'lan', 8080)).toBe('');
     expect(containerAddress('bad url', 'lan', 8080)).toBe('');
   });

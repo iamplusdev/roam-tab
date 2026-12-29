@@ -362,14 +362,14 @@ test.describe('RoamTab 核心链路', () => {
       const lanInput = page.getByLabel('局域网地址');
       await expect(lanInput).toHaveValue('192.168.50.10');
       await expect(page.getByLabel('外网V4地址')).toHaveValue('v4.example.com');
-      await lanInput.fill('192.168.50.20');
+      await lanInput.fill('192.168.50.20:3001');
       await lanInput.blur();
       await expect
         .poll(async () => {
           const res = await request.get('/api/settings');
           return ((await res.json()) as { network?: { lan?: string } }).network?.lan;
         })
-        .toBe('http://192.168.50.20');
+        .toBe('http://192.168.50.20:3001');
       await expect(page.getByText('已保存', { exact: false }).first()).toBeVisible();
 
       // 容器发现批量添加：默认使用配置的局域网地址，切换范围同步更换基础地址
@@ -404,7 +404,9 @@ test.describe('RoamTab 核心链路', () => {
       await page.getByLabel('选择容器 jellyfin').check();
       await page.getByRole('button', { name: '批量添加 (2)' }).click();
       await expect(page.getByRole('heading', { name: '批量添加为图标' })).toBeVisible();
+      // 配置地址带端口（RoamTab 端口）时，添加容器使用配置主机 + 容器已发布端口
       await expect(page.getByLabel('nextcloud 访问地址')).toHaveValue('http://192.168.50.20:8080');
+      await expect(page.getByLabel('jellyfin 访问地址')).toHaveValue('http://192.168.50.20:8096');
 
       await page.getByRole('button', { name: '外网V4', exact: true }).click();
       await expect(page.getByLabel('nextcloud 访问地址')).toHaveValue('https://v4.example.com:8080');
@@ -425,7 +427,7 @@ test.describe('RoamTab 核心链路', () => {
       await page.locator('button').filter({ hasText: '添加图标' }).first().click();
       await page.getByRole('button', { name: '自定义', exact: true }).click();
       const nodeUrl = page.getByLabel('访问地址');
-      await expect(nodeUrl).toHaveValue('http://192.168.50.20');
+      await expect(nodeUrl).toHaveValue('http://192.168.50.20:3001');
       await nodeUrl.fill('http://192.168.50.20:8080/files');
       await expect(nodeUrl).toHaveValue('http://192.168.50.20:8080/files');
       await page.keyboard.press('Escape');
@@ -463,6 +465,57 @@ test.describe('RoamTab 核心链路', () => {
       await page.locator('[data-network-env]').click();
       await expect(page.getByText('自动识别：局域网 · 按客户端地址')).toBeVisible();
     } finally {
+      await request.put('/api/settings', {
+        data: { network: { public4: '', public6: '', lan: '', mesh: '' } },
+      });
+    }
+  });
+
+  test('网络扫描：点击图标按延迟最低的可达地址打开', async ({ page, request }) => {
+    await request.put('/api/settings', {
+      data: { network: { lan: 'http://192.168.60.10:3001', public4: 'https://fast.example.com' } },
+    });
+    const created = await request.post('/api/nodes', {
+      data: {
+        name: 'E2E 延迟选择',
+        type: 'link',
+        url: 'https://fast.example.com',
+        network: 'public4',
+        urls: { lan: 'http://192.168.60.10:8096', public4: 'https://fast.example.com' },
+      },
+    });
+    const node = (await created.json()) as { id: string };
+    try {
+      // 局域网探测明显慢于外网V4，验证点击图标选择延迟更低的地址
+      await page.route(/^http:\/\/192\.168\.60\.10(:\d+)?\/.*/, async (route) => {
+        await new Promise((r) => setTimeout(r, 350));
+        await route.fulfill({ status: 200, contentType: 'text/plain', body: 'ok' });
+      });
+      await page.route('https://fast.example.com/**', async (route) => {
+        await new Promise((r) => setTimeout(r, 10));
+        await route.fulfill({ status: 200, contentType: 'text/plain', body: 'ok' });
+      });
+      await page.goto('/');
+      await expect(page.locator(`[data-tile="${node.id}"]`)).toBeVisible();
+      await expect
+        .poll(async () => Number(await page.locator('[data-network-env]').getAttribute('data-network-latency')))
+        .toBeGreaterThan(200);
+      await page.evaluate(() => {
+        const win = window as unknown as { __opened: string[] };
+        win.__opened = [];
+        window.open = ((url?: string | URL) => {
+          win.__opened.push(String(url));
+          return null;
+        }) as typeof window.open;
+      });
+      await page.locator(`[data-tile="${node.id}"]`).click();
+      await expect
+        .poll(() => page.evaluate(() => (window as unknown as { __opened: string[] }).__opened.length))
+        .toBe(1);
+      const opened = await page.evaluate(() => (window as unknown as { __opened: string[] }).__opened[0]);
+      expect(opened).toMatch(/^https:\/\/fast\.example\.com\/?$/);
+    } finally {
+      await request.delete(`/api/nodes/${node.id}`);
       await request.put('/api/settings', {
         data: { network: { public4: '', public6: '', lan: '', mesh: '' } },
       });

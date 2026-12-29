@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect } from 'react';
 import { create } from 'zustand';
 import {
   ADDRESS_PRIORITY, classifyClientIp, configuredNetworkBase, detectNetworkEnv, normalizeNetworkScope,
@@ -83,17 +83,12 @@ export function useNetworkLatency(scope: NetworkScope): number | null {
 }
 
 /**
- * 各范围可达性（供地址选择使用）：
- * 若已通过客户端 IP 推断出当前所处的网络范围，则只把该范围视为可达，
- * 避免 HTTPS 页面探测不到 http 局域网 / 组网地址时仍按外网优先级选地址。
+ * 各范围实测延迟（供地址选择使用）：有值的范围视为可达，
+ * 点击图标时会在可达范围内选择延迟最低的地址。
+ * 由客户端 IP 推断出的范围已在 analyzeNetworkEnv 中写入延迟兜底，这里无需再限制范围。
  */
 export function useNetworkReachability(): NetworkReachability {
-  const latencies = useNetworkEnvStore((s) => s.latencies);
-  const inferred = useNetworkEnvStore((s) => s.inferred);
-  return useMemo(
-    () => (inferred ? { [inferred]: latencies[inferred] ?? 1 } : latencies),
-    [inferred, latencies],
-  );
+  return useNetworkEnvStore((s) => s.latencies);
 }
 
 /** 用户手动指定的范围（自动识别时返回 null，不会让"当前环境"越过统一优先级） */
@@ -239,19 +234,16 @@ let runSeq = 0;
 let refreshMs = REFRESH_MS;
 
 /**
- * 分级探测各范围延迟：先并发测每个范围的代表源（最多 2 个），
- * 再只对可能改变环境判定的范围补测其余源，避免每轮打满全部地址。
+ * 分级探测各范围延迟：先并发测每个范围的代表源（最多 2 个，配置地址优先），
+ * 代表源全部失败的范围再补测其余源，既保证各范围都能参与“最低延迟”比较，又避免每轮打满全部地址。
  */
 async function probeScopes(originSets: Record<NetworkScope, string[]>, online: boolean): Promise<Array<number | null>> {
   if (!online) return ADDRESS_PRIORITY.map(() => null);
   const primary = await Promise.all(
     ADDRESS_PRIORITY.map((s) => probeFastest(originSets[s].slice(0, PRIMARY_FANOUT))),
   );
-  const firstHit = primary.findIndex((r) => r !== null);
   return Promise.all(ADDRESS_PRIORITY.map(async (scope, i) => {
     if (primary[i] !== null) return primary[i];
-    // 已找到更高优先级的可达范围时，低优先级范围无需补测（不影响环境判定）
-    if (firstHit !== -1 && i > firstHit) return null;
     return probeFastest(originSets[scope].slice(PRIMARY_FANOUT));
   }));
 }

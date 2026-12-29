@@ -209,7 +209,7 @@ export function PinBatchDialog({ discoveries, onClose }: Props) {
             </label>
             {hostIsConfigured ? (
               <div className="mt-1.5 text-[11px] leading-relaxed text-accent">
-                已按设置 → 网络配置自动填入基础地址，继续补充端口或反代路径即可
+                已按设置 → 网络配置填入主机地址，并自动使用容器已发布端口，可继续补充反代路径
               </div>
             ) : configuredBase ? (
               <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] leading-relaxed text-slate-400">

@@ -789,19 +789,21 @@ export function hasNetworkConfig(network: Partial<NetworkAddresses> | null | und
 
 /**
  * 用网络配置的基础地址与容器已发布端口生成访问地址：
- * - 基础地址已带端口或路径（反代场景）时原样返回，由用户继续补充；
- * - 端口为协议默认端口（http 80 / https 443）时省略；
+ * - 基础地址只写主机（或带 RoamTab 自身端口）时，统一使用容器已发布端口；
+ * - 基础地址带端口时用容器端口替换（端口为协议默认端口 http 80 / https 443 时省略）；
+ * - 基础地址带路径 / 查询 / 锚点（反代场景）时原样返回，由用户继续补充；
  * - 未提供端口时只返回基础地址，剩余部分由用户手动补充。
  */
 export function containerAddress(baseRaw: string, scope: NetworkScope, port?: number): string {
   const base = normalizeNetworkBase(baseRaw, scope);
-  if (!base || !port) return base ?? '';
+  if (!base) return '';
   try {
     const u = new URL(base);
-    if (u.port || (u.pathname && u.pathname !== '/') || u.search || u.hash) return base;
+    if ((u.pathname && u.pathname !== '/') || u.search || u.hash) return base;
+    if (!port) return base;
     const defaultPort = u.protocol === 'https:' ? 443 : 80;
-    if (port === defaultPort) return base;
-    return `${base}:${port}`;
+    const targetPort = port === defaultPort ? '' : String(port);
+    return `${u.protocol}//${u.hostname}${targetPort ? `:${targetPort}` : ''}`;
   } catch {
     return base;
   }
@@ -827,7 +829,7 @@ export function detectNetworkEnv(
 /**
  * 按统一策略挑选图标要打开的地址：
  * 1. `preferred` 为**手动指定**的范围时优先使用（用户明确意图，高于自动可达性判断）；
- * 2. 有可达性数据时，只在可达范围内按 局域网 → 外网V4 → 外网V6 → 组网 选择；
+ * 2. 有可达性数据时，在可达范围中选延迟最低的地址；延迟相同时按 局域网 → 外网V4 → 外网V6 → 组网 兜底；
  * 3. 无可达性数据（如首次加载）时按同一优先级兜底；全部不可达时也回退到该优先级，保证离线可点击。
  * 自动识别出的环境不再插队，避免组网可达时越过局域网/外网，违背"最后组网"。
  */
@@ -846,11 +848,13 @@ export function pickNodeAddress(
 
   const hasData = reachability && Object.keys(reachability).length > 0;
   if (hasData) {
-    for (const scope of ADDRESS_PRIORITY) {
-      if (reachability![scope] === undefined) continue;
-      const hit = addresses.find((a) => a.scope === scope);
-      if (hit) return hit;
-    }
+    const reachable = addresses
+      .filter((a) => reachability![a.scope] !== undefined)
+      .sort((a, b) => {
+        const diff = reachability![a.scope]! - reachability![b.scope]!;
+        return diff !== 0 ? diff : ADDRESS_PRIORITY.indexOf(a.scope) - ADDRESS_PRIORITY.indexOf(b.scope);
+      });
+    if (reachable.length > 0) return reachable[0]!;
   }
   for (const scope of ADDRESS_PRIORITY) {
     const hit = addresses.find((a) => a.scope === scope);

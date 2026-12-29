@@ -211,7 +211,7 @@ export function PinDialog({ discovery, onClose }: Props) {
           </div>
           <p className="mt-2 text-[11px] leading-relaxed text-slate-400">
             {configuredBase
-              ? '已按设置 → 网络配置填入基础地址与容器端口，补充端口或反代路径即可；未写协议时会按所选网络范围自动补全。'
+              ? '已按设置 → 网络配置填入主机地址并使用容器已发布端口，可继续补充反代路径；未写协议时会按所选网络范围自动补全。'
               : '反代路径由你的 NAS 规则决定，请填写完整可访问地址；未写协议时会按所选网络范围自动补全。可在设置 → 网络配置中预填各网络地址。'}
           </p>
         </div>

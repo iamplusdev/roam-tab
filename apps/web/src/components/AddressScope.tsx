@@ -37,6 +37,22 @@ export const NETWORK_META: Record<
 
 export const SCOPE_ORDER: NetworkScope[] = ['public4', 'public6', 'lan', 'mesh'];
 
+/** 判断地址是否基于网络配置的基础地址（允许端口被容器端口替换） */
+function usesConfiguredBase(url: string, base: string): boolean {
+  const text = url.trim();
+  if (!text || !base) return false;
+  if (text.startsWith(base)) return true;
+  try {
+    const u = new URL(text);
+    const b = new URL(base);
+    if (u.protocol !== b.protocol || u.hostname !== b.hostname) return false;
+    if (b.pathname && b.pathname !== '/') return u.pathname.startsWith(b.pathname);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 interface Props {
   scope: NetworkScope;
   onScopeChange: (scope: NetworkScope) => void;
@@ -124,7 +140,7 @@ export function AddressScopeField({
 
       {configuredBase && (
         <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px]">
-          {url.trim().startsWith(configuredBase) ? (
+          {usesConfiguredBase(url, configuredBase) ? (
             <span className="leading-relaxed font-medium text-accent">
               {url.trim() === configuredBase
                 ? '已填入网络配置地址，继续补充端口或路径即可'
