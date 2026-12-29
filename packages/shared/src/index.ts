@@ -826,6 +826,26 @@ export function containerAddress(baseRaw: string, scope: NetworkScope, port?: nu
     return base;
   }
 }
+
+/**
+ * 按网络配置中已填写的所有范围生成容器默认多网络地址表：
+ * 每个范围都用对应配置地址 + 容器已发布端口生成，未配置的范围保持缺省。
+ * 仅用于 Docker 容器扫描添加；自定义网址图标的四个范围默认为空。
+ */
+export function containerUrls(
+  network: Partial<NetworkAddresses> | null | undefined,
+  port?: number,
+): NodeUrls | undefined {
+  const out: NodeUrls = {};
+  for (const scope of NETWORK_SCOPES) {
+    const base = configuredNetworkBase(network, scope);
+    if (!base) continue;
+    const url = normalizeLinkUrl(containerAddress(base, scope, port), scope);
+    if (url) out[scope] = url;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 /** 环境判定顺序与地址优先级保持一致 */
 export const NETWORK_ENV_PRIORITY: readonly NetworkScope[] = ADDRESS_PRIORITY;
 
@@ -845,11 +865,11 @@ export function detectNetworkEnv(
 }
 
 /**
- * 按统一策略挑选图标要打开的地址：
- * 1. `preferred` 为当前生效的网络环境（手动指定或系统自动检测结果）且图标配置了该范围地址时优先使用；
- * 2. `preferred` 未配置时，有可达性数据则在可达范围中选延迟最低的地址；延迟相同时按 局域网 → 外网V4 → 外网V6 → 组网 兜底；
- * 3. 无可达性数据（如首次加载）时按同一优先级兜底；全部不可达时也回退到该优先级，保证离线可点击。
- * 自动识别出的环境不参与延迟比较，避免切换网络后按另一环境的低延迟地址打开。
+ * 按统一策略挑选图标要打开的地址，保证与当前检测到的网络环境一致：
+ * 1. `preferred` 为当前生效的网络环境（手动指定或系统自动检测结果）且图标配置了该范围地址时，必定使用该地址；
+ * 2. 已明确当前环境但该图标未配置对应地址时，回退到图标主地址（再按 局域网 → 外网V4 → 外网V6 → 组网 兜底），
+ *    不再因为其它范围延迟更低而悄悄切到另一个网络环境；
+ * 3. 仅在尚未确定环境（检测中 / 离线）时才按可达性延迟最低挑地址，延迟相同时按同一优先级兜底。
  */
 export function pickNodeAddress(
   node: Pick<Node, 'url' | 'network' | 'urls'>,
@@ -859,13 +879,13 @@ export function pickNodeAddress(
   const addresses = resolveNodeAddresses(node);
   if (addresses.length === 0) return null;
 
-  if (isNetworkScope(preferred)) {
+  const hasPreferred = isNetworkScope(preferred);
+  if (hasPreferred) {
     const hit = addresses.find((a) => a.scope === preferred);
     if (hit) return hit;
   }
 
-  const hasData = reachability && Object.keys(reachability).length > 0;
-  if (hasData) {
+  if (!hasPreferred && reachability && Object.keys(reachability).length > 0) {
     const reachable = addresses
       .filter((a) => reachability![a.scope] !== undefined)
       .sort((a, b) => {
@@ -873,6 +893,16 @@ export function pickNodeAddress(
         return diff !== 0 ? diff : ADDRESS_PRIORITY.indexOf(a.scope) - ADDRESS_PRIORITY.indexOf(b.scope);
       });
     if (reachable.length > 0) return reachable[0]!;
+  }
+
+  if (hasPreferred) {
+    const primaryScope =
+      normalizeNetworkScope(node.network, node.url ?? '') ??
+      (node.url ? detectNetworkScope(node.url) : undefined);
+    if (primaryScope) {
+      const hit = addresses.find((a) => a.scope === primaryScope);
+      if (hit) return hit;
+    }
   }
   for (const scope of ADDRESS_PRIORITY) {
     const hit = addresses.find((a) => a.scope === scope);

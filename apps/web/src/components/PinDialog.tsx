@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import {
+  NETWORK_SCOPES,
   configuredNetworkBase,
   containerAddress,
+  containerUrls,
   firstConfiguredScope,
   normalizeLinkUrl,
   type Discovery,
   type IconType,
   type NetworkScope,
+  type NodeUrls,
 } from '@roamtab/shared';
 import { useAppStore } from '../store/useAppStore';
 import { Modal } from './Modal';
@@ -42,8 +45,13 @@ export function PinDialog({ discovery, onClose }: Props) {
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
   const [scope, setScope] = useState<NetworkScope>('public4');
-  // 当前地址是否由网络配置自动生成（切到未配置的范围且用户没改过时清空）
-  const [autoUrl, setAutoUrl] = useState(false);
+  /** 按网络配置 + 容器已发布端口生成的四个网络环境默认地址（可逐项修改） */
+  const [urls, setUrls] = useState<Record<NetworkScope, string>>({
+    public4: '',
+    public6: '',
+    lan: '',
+    mesh: '',
+  });
   const network = useAppStore((s) => s.settings.network);
   const [iconType, setIconType] = useState<IconType>('builtin');
   const [iconName, setIconName] = useState('');
@@ -59,11 +67,17 @@ export function PinDialog({ discovery, onClose }: Props) {
     setUrlInvalid(false);
     setName(discovery.name);
     const net = useAppStore.getState().settings.network;
-    const preferred = firstConfiguredScope(net);
-    const base = preferred ? configuredNetworkBase(net, preferred) : '';
-    setScope(preferred ?? 'public4');
-    setUrl(preferred && base ? containerAddress(base, preferred, publishedPort(discovery)) : '');
-    setAutoUrl(Boolean(preferred && base));
+    const preferred = firstConfiguredScope(net) ?? 'public4';
+    const defaults = containerUrls(net, publishedPort(discovery)) ?? {};
+    const nextUrls: Record<NetworkScope, string> = {
+      public4: defaults.public4 ?? '',
+      public6: defaults.public6 ?? '',
+      lan: defaults.lan ?? '',
+      mesh: defaults.mesh ?? '',
+    };
+    setScope(preferred);
+    setUrls(nextUrls);
+    setUrl(nextUrls[preferred]);
     setIconType('builtin');
     setIconName('');
     setIconUrl('');
@@ -76,16 +90,16 @@ export function PinDialog({ discovery, onClose }: Props) {
 
   const changeScope = (next: NetworkScope) => {
     setScope(next);
+    setUrl(urls[next] ?? '');
     setUrlInvalid(false);
     setFormError(null);
-    const base = configuredNetworkBase(useAppStore.getState().settings.network, next);
-    if (base) {
-      setUrl(containerAddress(base, next, publishedPort(discovery)));
-      setAutoUrl(true);
-    } else if (autoUrl) {
-      setUrl('');
-      setAutoUrl(false);
-    }
+  };
+
+  const setScopeUrl = (next: string) => {
+    setUrl(next);
+    setUrls((prev) => ({ ...prev, [scope]: next }));
+    setUrlInvalid(false);
+    setFormError(null);
   };
 
   const submit = async () => {
@@ -98,10 +112,17 @@ export function PinDialog({ discovery, onClose }: Props) {
     }
     setSaving(true);
     setFormError(null);
+    const finalUrls: NodeUrls = {};
+    for (const s of NETWORK_SCOPES) {
+      const raw = s === scope ? normalized : urls[s].trim();
+      const parsed = normalizeLinkUrl(raw, s);
+      if (parsed) finalUrls[s] = parsed;
+    }
     const ok = await pinDiscovery(discovery.containerId, {
       name: name.trim() || undefined,
       url: normalized,
       network: scope,
+      urls: finalUrls,
       groupId: activeGroupId,
       iconType,
       iconName: iconName.trim() || undefined,
@@ -157,20 +178,10 @@ export function PinDialog({ discovery, onClose }: Props) {
             scope={scope}
             onScopeChange={changeScope}
             url={url}
-            onUrlChange={(next) => {
-              setUrl(next);
-              setAutoUrl(false);
-              setUrlInvalid(false);
-              setFormError(null);
-            }}
+            onUrlChange={setScopeUrl}
             invalid={urlInvalid}
             configuredBase={configuredBase}
-            onUseConfiguredBase={(base) => {
-              setUrl(containerAddress(base, scope, publishedPort(discovery)));
-              setAutoUrl(true);
-              setUrlInvalid(false);
-              setFormError(null);
-            }}
+            onUseConfiguredBase={(base) => setScopeUrl(containerAddress(base, scope, publishedPort(discovery)))}
           />
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -211,8 +222,8 @@ export function PinDialog({ discovery, onClose }: Props) {
           </div>
           <p className="mt-2 text-[11px] leading-relaxed text-slate-400">
             {configuredBase
-              ? '已按设置 → 网络配置填入主机地址并使用容器已发布端口，可继续补充反代路径；未写协议时会按所选网络范围自动补全。'
-              : '反代路径由你的 NAS 规则决定，请填写完整可访问地址；未写协议时会按所选网络范围自动补全。可在设置 → 网络配置中预填各网络地址。'}
+              ? '已按设置 → 网络配置为已填写的网络环境生成默认地址并自动补全容器端口；切换上方范围可查看或修改对应地址，也可继续补充反代路径。'
+              : '反代路径由你的 NAS 规则决定，请填写完整可访问地址；未写协议时会按所选网络范围自动补全。可在设置 → 网络配置中预填各网络地址，之后固定容器时会自动为四个环境生成默认地址。'}
           </p>
         </div>
 

@@ -7,6 +7,8 @@ body,
 #root {
   height: 100%;
   margin: 0;
+  /* 整页固定视口，不出现页面级滚动条；内容超出时由网格区域内部滚动 */
+  overflow: hidden;
 }
 
 body {

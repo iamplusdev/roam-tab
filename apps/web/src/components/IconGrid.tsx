@@ -361,6 +361,13 @@ export function IconGrid() {
         return;
       }
       if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      // 整页不滚动，图标较多时由网格区域内部滚动；未到边界时保留原生滚动，到边界才切换分组
+      const scrollArea = target?.closest<HTMLElement>('[data-grid-scroll]');
+      if (scrollArea) {
+        const canScrollDown = scrollArea.scrollTop + scrollArea.clientHeight < scrollArea.scrollHeight - 1;
+        const canScrollUp = scrollArea.scrollTop > 1;
+        if ((e.deltaY > 0 && canScrollDown) || (e.deltaY < 0 && canScrollUp)) return;
+      }
       e.preventDefault();
       const now = performance.now();
       if (now - lastSwitchRef.current < 420) {
@@ -420,7 +427,7 @@ export function IconGrid() {
       toggleFolderSolo(node.id);
       return;
     }
-    // 统一策略：优先当前检测到的网络环境（或手动指定）对应地址，其次可达范围内延迟最低
+    // 统一策略：与当前检测到的网络环境（或手动指定）保持一致；未配置该环境地址时回退到图标主地址
     const picked = pickNodeAddress(node, currentNetwork, reachability);
     if (!picked) return;
     openLinkUrl(picked.url);

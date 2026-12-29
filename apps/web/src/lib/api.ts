@@ -62,6 +62,7 @@ export type PinInput = {
   name?: string;
   url: string;
   network?: NetworkScope;
+  urls?: NodeUrls | null;
   groupId?: string;
   iconName?: string;
   iconUrl?: string;

@@ -161,7 +161,7 @@ export default function App() {
   };
 
   return (
-    <div className="relative min-h-[100dvh] overflow-x-hidden font-sans text-white">
+    <div className="relative h-[100dvh] overflow-hidden font-sans text-white">
       <Backdrop />
       {showSidebar && <SideRail />}
       <NetworkBadge />
@@ -174,7 +174,7 @@ export default function App() {
       />
 
       <main
-        className={`mx-auto flex min-h-[100dvh] max-w-[1400px] flex-col items-center px-3 pb-[calc(5.5rem+env(safe-area-inset-bottom))] pt-[max(1.25rem,env(safe-area-inset-top))] sm:px-6 sm:pb-28 sm:pt-[9vh] ${sidePad}`}
+        className={`mx-auto flex h-[100dvh] max-w-[1400px] flex-col items-center px-3 pb-[calc(5.5rem+env(safe-area-inset-bottom))] pt-[max(1.25rem,env(safe-area-inset-top))] sm:px-6 sm:pb-28 sm:pt-[9vh] ${sidePad}`}
       >
         <Clock />
 
@@ -222,7 +222,10 @@ export default function App() {
         )}
 
         {!settings.minimal && (
-          <div className="mt-6 w-full sm:mt-10">
+          <div
+            data-grid-scroll=""
+            className="hide-scrollbar mt-6 min-h-0 w-full flex-1 overflow-y-auto overscroll-contain sm:mt-10"
+          >
             {loading && nodes.length === 0 ? (
               <div className="flex items-center justify-center gap-2 py-12 text-sm text-white/70">
                 <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/25 border-t-white" />
@@ -239,7 +242,7 @@ export default function App() {
           </div>
         )}
 
-        {settings.showQuote && <Quote />}
+        {settings.showQuote && <div className="shrink-0"><Quote /></div>}
       </main>
 
       {/* 移动端快捷入口：侧栏在窄屏隐藏，右上角以玻璃胶囊收纳「添加分组 / 设置」 */}

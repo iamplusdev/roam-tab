@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react';
 import { X, Container } from 'lucide-react';
 import {
+  NETWORK_SCOPES,
   configuredNetworkBase,
   containerAddress,
+  containerUrls,
   detectNetworkScope,
   firstConfiguredScope,
   normalizeLinkUrl,
   type Discovery,
   type NetworkScope,
+  type NodeUrls,
 } from '@roamtab/shared';
 import { useAppStore } from '../store/useAppStore';
 import { type PinInput } from '../lib/api';
@@ -145,12 +148,20 @@ export function PinBatchDialog({ discoveries, onClose }: Props) {
         bad.add(r.id);
         continue;
       }
+      const defaults = containerUrls(useAppStore.getState().settings.network, publishedPort(r.discovery)) ?? {};
+      const urls: NodeUrls = {};
+      for (const s of NETWORK_SCOPES) {
+        const raw = s === scope ? normalized : (defaults[s] ?? '').trim();
+        const parsed = normalizeLinkUrl(raw, s);
+        if (parsed) urls[s] = parsed;
+      }
       items.push({
         id: r.id,
         input: {
           name: r.discovery.name,
           url: normalized,
           network: scope,
+          urls,
           groupId: activeGroupId,
           iconType: 'builtin',
         },
@@ -192,7 +203,7 @@ export function PinBatchDialog({ discoveries, onClose }: Props) {
           </h2>
           <p className="mt-1 text-xs leading-relaxed text-slate-500">
             已选 <span className="font-medium text-slate-700">{rows.length}</span> 个容器 · 固定到当前分组；默认按
-            {hostIsConfigured ? '「网络配置」中的地址' : '宿主机地址'}与已发布端口生成访问地址，可在下方逐条修改。
+            {hostIsConfigured ? '「网络配置」中的地址' : '宿主机地址'}与已发布端口为各网络环境生成默认地址，可在下方逐条修改。
           </p>
         </div>
 

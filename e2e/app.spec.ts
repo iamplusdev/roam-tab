@@ -421,12 +421,27 @@ test.describe('RoamTab 核心链路', () => {
       expect(byId.get('c-nextcloud')?.url).toBe('https://v4.example.com:8080/nas');
       expect(byId.get('c-nextcloud')?.network).toBe('public4');
       expect(byId.get('c-jellyfin')?.url).toBe('https://v4.example.com:8096');
+      // 容器扫描添加：按网络配置为四个环境生成默认地址，并自动替换为容器已发布端口
+      expect(byId.get('c-nextcloud')?.urls).toEqual({
+        lan: 'http://192.168.50.20:8080',
+        public4: 'https://v4.example.com:8080/nas',
+      });
+      expect(byId.get('c-jellyfin')?.urls).toEqual({
+        lan: 'http://192.168.50.20:8096',
+        public4: 'https://v4.example.com:8096',
+      });
 
-      // 自定义添加图标：新建图标自动带入配置的基础地址，剩余部分手动补充
+      // 自定义添加图标：四个网络环境地址默认为空，不预填配置地址；切换范围也不自动填充
       await page.locator('button[aria-label="关闭设置"]').click();
       await page.locator('button').filter({ hasText: '添加图标' }).first().click();
       await page.getByRole('button', { name: '自定义', exact: true }).click();
       const nodeUrl = page.getByLabel('访问地址');
+      await expect(nodeUrl).toHaveValue('');
+      await expect(page.locator('[aria-label="地址网络范围"] button[title*="已填写"]')).toHaveCount(0);
+      await page.getByRole('button', { name: '局域网', exact: true }).click();
+      await expect(nodeUrl).toHaveValue('');
+      // 需要时可手动点击「填入网络配置地址」，或自行填写完整地址
+      await page.getByRole('button', { name: '填入网络配置地址' }).click();
       await expect(nodeUrl).toHaveValue('http://192.168.50.20:3001');
       await nodeUrl.fill('http://192.168.50.20:8080/files');
       await expect(nodeUrl).toHaveValue('http://192.168.50.20:8080/files');
@@ -515,6 +530,16 @@ test.describe('RoamTab 核心链路', () => {
         .toBe(1);
       const opened = await page.evaluate(() => (window as unknown as { __opened: string[] }).__opened[0]);
       expect(opened).toMatch(/^http:\/\/192\.168\.60\.10:8096\/?$/);
+
+      // 右键「打开」与点击图标一致：同样按当前检测环境（局域网）打开
+      await page.locator(`[data-tile="${node.id}"]`).click({ button: 'right' });
+      await expect(page.locator('[data-open-picked]')).toContainText('局域网');
+      await page.locator('[data-open-picked]').click();
+      await expect
+        .poll(() => page.evaluate(() => (window as unknown as { __opened: string[] }).__opened.length))
+        .toBe(2);
+      const openedByMenu = await page.evaluate(() => (window as unknown as { __opened: string[] }).__opened[1]);
+      expect(openedByMenu).toMatch(/^http:\/\/192\.168\.60\.10:8096\/?$/);
     } finally {
       await request.delete(`/api/nodes/${node.id}`);
       await request.put('/api/settings', {
@@ -759,6 +784,40 @@ test.describe('RoamTab 核心链路', () => {
     } finally {
       await request.delete(`/api/nodes/${a.id}`);
       await request.delete(`/api/nodes/${b.id}`);
+    }
+  });
+
+  test('整页不出现滚动条：视口固定，图标过多时仅在网格区域内部滚动', async ({ page, request }) => {
+    const created: string[] = [];
+    try {
+      for (let i = 0; i < 40; i++) {
+        const res = await request.post('/api/nodes', {
+          data: { name: `滚动测试${i}`, type: 'link', url: `https://scroll-${i}.example.com` },
+        });
+        created.push(((await res.json()) as { id: string }).id);
+      }
+      await page.goto('/');
+      await expect(page.locator(`[data-tile="${created[0]}"]`)).toBeVisible();
+
+      const metrics = await page.evaluate(() => ({
+        docScrollH: document.documentElement.scrollHeight,
+        docClientH: document.documentElement.clientHeight,
+        bodyScrollH: document.body.scrollHeight,
+        bodyClientH: document.body.clientHeight,
+        htmlOverflow: getComputedStyle(document.documentElement).overflow,
+        gridScroll: (() => {
+          const el = document.querySelector('[data-grid-scroll]');
+          return el ? { scrollH: el.scrollHeight, clientH: el.clientHeight, overflowY: getComputedStyle(el).overflowY } : null;
+        })(),
+      }));
+      expect(metrics.htmlOverflow).toContain('hidden');
+      expect(metrics.docScrollH).toBeLessThanOrEqual(metrics.docClientH);
+      expect(metrics.bodyScrollH).toBeLessThanOrEqual(metrics.bodyClientH);
+      expect(metrics.gridScroll).not.toBeNull();
+      expect(metrics.gridScroll!.scrollH).toBeGreaterThan(metrics.gridScroll!.clientH);
+      expect(metrics.gridScroll!.overflowY).toBe('auto');
+    } finally {
+      for (const id of created) await request.delete(`/api/nodes/${id}`);
     }
   });
 });

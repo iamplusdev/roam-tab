@@ -190,7 +190,7 @@ export function NetworkBadge() {
             );
           })}
           <div className="mt-1 border-t border-slate-100 px-2.5 pb-1.5 pt-1.5 text-[11px] leading-relaxed text-slate-400">
-            打开图标时优先使用当前检测到的网络环境（或手动指定范围）对应地址；该图标未配置该环境地址时，在可达范围中选择延迟最低的地址（相同时按 局域网 → 外网V4 → 外网V6 → 组网）。延迟为各范围最快可达地址的往返时间。
+            点击或右键「打开」图标时，始终使用当前检测到的网络环境（或手动指定范围）对应地址；该图标未配置该环境地址时，回退到图标主地址。延迟为各范围最快可达地址的往返时间。
             <button
               type="button"
               onClick={() => {

@@ -166,7 +166,7 @@ describe('链接地址范围与规范化', () => {
     expect(
       pickNodeAddress(node, 'lan', { lan: 320, public4: 12, public6: 20, mesh: 40 }),
     ).toEqual({ scope: 'lan', url: 'http://192.168.1.10:8096' });
-    // 当前环境未配置地址时，回退到可达范围中延迟最低的地址
+    // 当前环境已明确但该图标未配置对应地址时，回退到图标主地址，不因其它范围延迟更低而切到另一环境
     expect(
       pickNodeAddress(
         {
@@ -177,7 +177,7 @@ describe('链接地址范围与规范化', () => {
         'lan',
         { lan: 320, public4: 80, public6: 12 },
       ),
-    ).toEqual({ scope: 'public6', url: 'https://v6.example.com' });
+    ).toEqual({ scope: 'public4', url: 'https://v4.example.com' });
     // 未手动指定 / 离线时：局域网优先，其次外网V4、外网V6，最后组网
     expect(pickNodeAddress(node)).toEqual({ scope: 'lan', url: 'http://192.168.1.10:8096' });
     expect(pickNodeAddress(node, 'offline')).toEqual({ scope: 'lan', url: 'http://192.168.1.10:8096' });

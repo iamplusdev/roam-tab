@@ -120,6 +120,7 @@ export const pinBody = {
     url: { type: 'string' as const, minLength: 1, maxLength: 2048 },
     name: text,
     network: nullableScope,
+    urls: { type: ['object', 'null'] as const },
     groupId: text,
     iconName: text,
     iconUrl: text,

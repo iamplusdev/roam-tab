@@ -24,7 +24,6 @@ import {
 } from '@roamtab/shared';
 import { BuiltinIcon } from './BuiltinIcon';
 import {
-  useNetworkEnv,
   useCurrentNetworkScope,
   useNetworkEnvStore,
   useNetworkReachability,
@@ -144,7 +143,6 @@ export function ContextMenu({
   onCloseRef.current = onClose;
   const compact = useIsCompact();
   /** 当前网络环境：在地址列表里标出默认会使用的那个地址 */
-  const networkEnv = useNetworkEnv();
   const currentNetwork = useCurrentNetworkScope();
   const reachability = useNetworkReachability();
   const latencies = useNetworkEnvStore((s) => s.latencies);
@@ -286,6 +284,11 @@ export function ContextMenu({
 
   /** 仅配置了一个网络地址时不需要多级菜单，直接打开/复制该地址 */
   const singleAddress = addresses.length === 1 ? addresses[0] : null;
+  /** 与点击图标完全一致的地址选择：优先当前检测到的网络环境 */
+  const picked = node.type === 'link' ? pickNodeAddress(node, currentNetwork, reachability) : null;
+  const openPicked = () => {
+    if (picked) chooseAddress('open', picked.scope);
+  };
 
   // ---------------- 桌面端：悬浮右键菜单 ----------------
   const renderDesktopSubmenu = (kind: SubmenuKind) => (
@@ -312,7 +315,7 @@ export function ContextMenu({
             <span className="flex items-center justify-between gap-2">
               <span className="flex items-center gap-1.5">
                 {SCOPE_LABEL[s]}地址
-                {networkEnv === s && (
+                {currentNetwork === s && (
                   <span className="rounded-full bg-accent-soft px-1.5 py-px text-[10px] font-medium leading-tight text-accent">
                     当前网络
                   </span>
@@ -380,7 +383,6 @@ export function ContextMenu({
 
   // ---------------- 移动端：底部操作面板 ----------------
   if (compact) {
-    const picked = node.type === 'link' ? pickNodeAddress(node, currentNetwork, reachability) : null;
     const pickedLatency = picked ? latencies[picked.scope] ?? null : null;
     const subtitle =
       node.type === 'folder'
@@ -489,7 +491,14 @@ export function ContextMenu({
                       </>
                     ) : (
                       <>
-                        {sheetRow(<ExternalLink size={16} />, '打开', () => setPage('open'), { chevron: true })}
+                        {sheetRow(<ExternalLink size={16} />, '打开', openPicked, {
+                          desc: picked ? `按当前网络打开${SCOPE_LABEL[picked.scope]}地址` : undefined,
+                          key: 'open-picked',
+                        })}
+                        {sheetRow(<ExternalLink size={16} />, '选择其他地址打开', () => setPage('open'), {
+                          chevron: true,
+                          key: 'open-other',
+                        })}
                         <div className="mx-4 h-px bg-slate-200/80" />
                         {sheetRow(<Copy size={16} />, '复制链接', () => setPage('copy'), { chevron: true })}
                       </>
@@ -532,7 +541,7 @@ export function ContextMenu({
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1.5 text-[15px] font-medium text-slate-800">
                         {SCOPE_LABEL[s]}地址
-                        {networkEnv === s && (
+                        {currentNetwork === s && (
                           <span className="rounded-full bg-accent-soft px-1.5 py-px text-[10px] font-medium leading-tight text-accent">
                             当前网络
                           </span>
@@ -660,7 +669,28 @@ export function ContextMenu({
             </>
           ) : (
             <>
-              {renderDesktopParent('open', <ExternalLink size={15} className="text-slate-400" />, '打开')}
+              <button
+                type="button"
+                className={ITEM}
+                onMouseEnter={() => setSubmenu(null)}
+                onFocus={() => setSubmenu(null)}
+                onClick={openPicked}
+                role="menuitem"
+                title={
+                  picked
+                    ? `按当前网络打开${SCOPE_LABEL[picked.scope]}地址 · ${picked.url}`
+                    : '按当前网络打开'
+                }
+                data-open-picked=""
+              >
+                <ExternalLink size={15} className="text-slate-400" /> 打开
+                {picked && (
+                  <span className="ml-auto rounded-full bg-accent-soft px-1.5 py-px text-[10px] font-medium leading-tight text-accent">
+                    {SCOPE_LABEL[picked.scope]}
+                  </span>
+                )}
+              </button>
+              {renderDesktopParent('open', <ExternalLink size={15} className="text-slate-400" />, '选择其他地址打开')}
               {renderDesktopParent('copy', <Copy size={15} className="text-slate-400" />, '复制链接')}
             </>
           )}
