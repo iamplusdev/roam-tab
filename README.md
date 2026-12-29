@@ -2,7 +2,7 @@
 
 Docker 部署的自托管起始页：聚合搜索、图标管理、文件夹拖拽、Docker 容器扫描、WebDAV 多端同步。
 
-> 当前进度：**v0.3.4** —— 阶段 1–5 功能完成，并补齐本地账号与按账号数据隔离、管理员账号管理、浏览器书签导入、首次使用引导、Docker Hub / GHCR 多架构镜像发布与健康检查、单容器 `docker run` 部署（可选只读代理或直连 Docker Socket 容器扫描，支持发现结果多选批量添加为图标）、网络配置（按填写的外网 / 局域网 / 组网地址探测并自动补全图标地址），以及 ESLint / 服务端单测覆盖率 / Dependabot 工程闭环。
+> 当前进度：**v0.3.5** —— 阶段 1–5 功能完成，并补齐本地账号与按账号数据隔离、管理员账号管理、浏览器书签导入、首次使用引导、Docker Hub / GHCR 多架构镜像发布与健康检查、单容器 `docker run` 部署（可选只读代理或直连 Docker Socket 容器扫描，支持发现结果多选批量添加为图标）、网络配置（按填写的外网 / 局域网 / 组网地址探测并自动补全图标地址，点击图标按最低延迟打开）、图标背景自定义与透明、拖拽防误合并提精度，以及 ESLint / 服务端单测覆盖率 / Dependabot 工程闭环。
 
 ## 键盘操作与可访问性
 
@@ -284,7 +284,7 @@ docker compose start roamtab
 CI/CD 分两部分：
 
 - **CI（`.github/workflows/ci.yml`）**：每次 push / PR 在 lint、类型检查、单测、构建与 E2E 全部通过后，额外执行一次单架构镜像构建（`push: false`，`linux/amd64`），用于校验 Dockerfile 与依赖可正常打包。
-- **CD（`.github/workflows/release.yml`）**：推送 `v*` 标签后构建 `linux/amd64` + `linux/arm64` 双架构镜像，同时推送到 **Docker Hub**（`iamplusdev/roam-tab`）与 **GHCR**（`ghcr.io/iamplusdev/roam-tab`），标签包含语义化版本、次版本号与 `latest`（预发布标签不覆盖 `latest`）；随后创建 GitHub Release，并用 `README.dockerhub.md` 更新 Docker Hub 仓库描述与完整 README。Compose 内置健康检查（`/api/health`，30 秒间隔），`docker compose ps` 会显示 `healthy` / `unhealthy`。
+- **CD（`.github/workflows/release.yml`）**：推送 `v*` 标签后构建 `linux/amd64` + `linux/arm64` 双架构镜像，同时推送到 **Docker Hub**（`iamplusdev/roam-tab`）与 **GHCR**（`ghcr.io/iamplusdev/roam-tab`），标签包含语义化版本、次版本号与 `latest`（预发布标签不覆盖 `latest`）；随后创建或更新 GitHub Release（优先使用 CHANGELOG 对应版本的发布说明，并列出本次镜像标签；已存在的 Release 会同步说明并确保为正式发布），并用 `README.dockerhub.md` 更新 Docker Hub 仓库描述与完整 README。Compose 内置健康检查（`/api/health`，30 秒间隔），`docker compose ps` 会显示 `healthy` / `unhealthy`。
 
 发布凭据在 GitHub 仓库的 **Settings → Secrets and variables → Actions** 中配置（Variables 与 Secrets 均可，Variables 优先）：
 
@@ -296,8 +296,8 @@ CI/CD 分两部分：
 
 ```bash
 # 用发布镜像运行（不本地构建），Docker Hub 与 GHCR 任选其一
-export ROAMTAB_IMAGE=iamplusdev/roam-tab:v0.3.4
-# 或：export ROAMTAB_IMAGE=ghcr.io/iamplusdev/roam-tab:v0.3.4
+export ROAMTAB_IMAGE=iamplusdev/roam-tab:v0.3.5
+# 或：export ROAMTAB_IMAGE=ghcr.io/iamplusdev/roam-tab:v0.3.5
 docker compose pull roamtab
 docker compose up -d --no-build
 ```

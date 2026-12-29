@@ -101,16 +101,71 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Create GitHub Release
+      - name: Prepare release notes from CHANGELOG
+        id: notes
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          notes_file="$RUNNER_TEMP/release-notes.md"
+          if [ -f CHANGELOG.md ]; then
+            awk -v ver="$version" '
+              $0 ~ "^## \\[" ver "\\]" { found=1; next }
+              found && /^## \[/ { exit }
+              found { print }
+            ' CHANGELOG.md > "$notes_file"
+          fi
+          if [ -s "$notes_file" ]; then
+            sed -i '/./,$!d' "$notes_file"
+            {
+              echo ""
+              echo "---"
+              echo ""
+              echo "### Docker 镜像"
+              echo ""
+              if [ -n "$DOCKERHUB_TOKEN" ]; then
+                echo "- Docker Hub：\`${DOCKERHUB_REPOSITORY}:${version}\`、\`${DOCKERHUB_REPOSITORY}:latest\`"
+              fi
+              echo "- GHCR：\`ghcr.io/${GITHUB_REPOSITORY}:${version}\`、\`ghcr.io/${GITHUB_REPOSITORY}:latest\`"
+              echo "- 架构：\`linux/amd64\`、\`linux/arm64\`"
+            } >> "$notes_file"
+            echo "mode=file" >> "$GITHUB_OUTPUT"
+            echo "file=$notes_file" >> "$GITHUB_OUTPUT"
+            echo "已从 CHANGELOG.md 提取 \`${version}\` 发布说明"
+          else
+            echo "mode=auto" >> "$GITHUB_OUTPUT"
+            echo "CHANGELOG.md 中未找到 \`## [${version}]\`，将使用自动生成的发布说明"
+          fi
+
+      - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
-            echo "GitHub Release ${GITHUB_REF_NAME} 已存在，跳过创建"
+          tag="${GITHUB_REF_NAME}"
+          mode="${{ steps.notes.outputs.mode }}"
+          notes_file="${{ steps.notes.outputs.file }}"
+          generate_notes() {
+            gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
+              -f tag_name="$tag" \
+              -f target_commitish="$GITHUB_SHA" \
+              -q .body
+          }
+          if gh release view "$tag" >/dev/null 2>&1; then
+            draft="$(gh release view "$tag" --json isDraft -q .isDraft)"
+            if [ "$mode" = "file" ]; then
+              gh release edit "$tag" --title "RoamTab ${tag}" --notes-file "$notes_file"
+            else
+              gh release edit "$tag" --title "RoamTab ${tag}" --notes "$(generate_notes)"
+            fi
+            if [ "$draft" = "true" ]; then
+              gh release edit "$tag" --draft=false
+            fi
+            echo "GitHub Release ${tag} 已存在，已同步发布说明并确认为正式发布"
           else
-            gh release create "${GITHUB_REF_NAME}" \
-              --title "RoamTab ${GITHUB_REF_NAME}" \
-              --generate-notes
+            if [ "$mode" = "file" ]; then
+              gh release create "$tag" --title "RoamTab ${tag}" --notes-file "$notes_file"
+            else
+              gh release create "$tag" --title "RoamTab ${tag}" --generate-notes
+            fi
+            echo "GitHub Release ${tag} 已创建"
           fi
 
       - name: Update Docker Hub description & README
