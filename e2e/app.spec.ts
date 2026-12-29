@@ -521,4 +521,124 @@ test.describe('RoamTab 核心链路', () => {
       });
     }
   });
+
+  test('图标背景：自定义背景可调为透明并持久化', async ({ page, request }) => {
+    await request.put('/api/settings', {
+      data: { icons: { background: 'auto', backgroundColor: '#ffffff', backgroundOpacity: 1 } },
+    });
+    try {
+      await page.goto('/');
+      const tile = page.locator('[data-tile]').first();
+      await expect(tile).toBeVisible();
+      const iconBox = tile.locator('[data-icon-box] > *').first();
+
+      await page.locator('[data-side-rail] button[aria-label="设置"]').click();
+      const dialog = page.getByRole('dialog');
+      await dialog
+        .getByRole('navigation', { name: '设置分区' })
+        .getByRole('button', { name: '图标', exact: true })
+        .click();
+      await dialog.getByRole('button', { name: '自定义', exact: true }).click();
+      await dialog.getByRole('button', { name: '透明', exact: true }).click();
+
+      await expect
+        .poll(async () => {
+          const body = (await (await request.get('/api/settings')).json()) as {
+            icons?: { background?: string; backgroundOpacity?: number };
+          };
+          return `${body.icons?.background}:${body.icons?.backgroundOpacity}`;
+        })
+        .toBe('custom:0');
+
+      await expect(iconBox).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    } finally {
+      await request.put('/api/settings', {
+        data: { icons: { background: 'auto', backgroundColor: '#ffffff', backgroundOpacity: 1 } },
+      });
+    }
+  });
+
+  test('拖拽：快速经过不误合并/误入文件夹，稳定停留才合并与移入', async ({ page, request }) => {
+    const mk = async (data: Record<string, unknown>) => {
+      const res = await request.post('/api/nodes', { data });
+      expect(res.ok()).toBeTruthy();
+      return (await res.json()) as { id: string };
+    };
+    const a = await mk({ name: '拖拽A', type: 'link', url: 'https://a.example.com' });
+    const b = await mk({ name: '拖拽B', type: 'link', url: 'https://b.example.com' });
+    const c = await mk({ name: '拖拽C', type: 'link', url: 'https://c.example.com' });
+    const folder = await mk({ name: '拖拽文件夹', type: 'folder', isExpanded: false });
+    let mergedId: string | null = null;
+    const center = async (id: string) => {
+      const box = await page.locator(`[data-tile="${id}"] [data-icon-box]`).boundingBox();
+      if (!box) throw new Error('图标不可见');
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    };
+    const dragTo = async (fromId: string, toId: string) => {
+      const from = await center(fromId);
+      const to = await center(toId);
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(from.x + 12, from.y, { steps: 3 });
+      await page.mouse.move(to.x, to.y, { steps: 8 });
+    };
+    const listNodes = async () =>
+      (await (await request.get('/api/nodes')).json()) as Array<{
+        id: string;
+        type: string;
+        name: string;
+        parentId: string | null;
+      }>;
+    try {
+      await page.goto('/');
+      await expect(page.locator(`[data-tile="${a.id}"]`)).toBeVisible();
+
+      // 快速拖到另一链接上松手：只排序，不合并文件夹
+      await dragTo(a.id, b.id);
+      await page.waitForTimeout(150);
+      await page.mouse.up();
+      await page.waitForTimeout(400);
+      let nodes = await listNodes();
+      expect(nodes.filter((n) => n.type === 'folder')).toHaveLength(1);
+      expect(nodes.find((n) => n.id === a.id)?.parentId).toBeNull();
+      expect(nodes.find((n) => n.id === b.id)?.parentId).toBeNull();
+
+      // 在目标图标上稳定停留 1s：出现合并提示，松手合并并弹出命名弹窗
+      await dragTo(a.id, b.id);
+      await expect(page.getByText('松开合并为文件夹')).toBeVisible({ timeout: 2500 });
+      await page.mouse.up();
+      await expect(page.getByRole('dialog')).toBeVisible({ timeout: 3000 });
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(200);
+      const collapse = page.locator('button[aria-label="收起文件夹"]');
+      if (await collapse.count()) await collapse.first().click();
+      await page.waitForTimeout(300);
+      nodes = await listNodes();
+      const merged = nodes.find((n) => n.type === 'folder' && n.name !== '拖拽文件夹');
+      expect(merged).toBeTruthy();
+      mergedId = merged!.id;
+      expect(nodes.find((n) => n.id === a.id)?.parentId).toBe(mergedId);
+      expect(nodes.find((n) => n.id === b.id)?.parentId).toBe(mergedId);
+
+      // 快速拖到文件夹图标上松手：不移入
+      await dragTo(c.id, folder.id);
+      await page.waitForTimeout(120);
+      await page.mouse.up();
+      await page.waitForTimeout(400);
+      nodes = await listNodes();
+      expect(nodes.find((n) => n.id === c.id)?.parentId).toBeNull();
+
+      // 在文件夹图标上稳定停留 0.6s：出现移入提示，松手移入文件夹
+      await dragTo(c.id, folder.id);
+      await expect(page.getByText('松开移入文件夹')).toBeVisible({ timeout: 2500 });
+      await page.mouse.up();
+      await expect
+        .poll(async () => (await listNodes()).find((n) => n.id === c.id)?.parentId)
+        .toBe(folder.id);
+    } finally {
+      for (const id of [a.id, b.id, c.id, folder.id, mergedId]) {
+        if (id) await request.delete(`/api/nodes/${id}`);
+      }
+    }
+  });
 });

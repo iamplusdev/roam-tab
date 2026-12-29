@@ -90,6 +90,7 @@ const PRESET_LIST: Array<{ id: WallpaperPreset; label: string }> = [
 
 const ACCENT_COLORS = ['#2f7cf6', '#f5b82e', '#ef4444', '#22c55e', '#06b6d4', '#8b5cf6', '#f97316', '#ec4899'];
 const LABEL_COLORS = ['#ffffff', '#22c55e', '#06b6d4', '#a855f7', '#facc15', '#fb923c', '#ef4444'];
+const ICON_BG_COLORS = ['#ffffff', '#0f172a', '#2f7cf6', '#f5b82e', '#ef4444', '#22c55e'];
 const CLOCK_COLORS = ['#ffffff', '#7dd3fc', '#f4a7c3', '#c4b5fd', '#fde68a', '#86efac', 'gradient'];
 
 const ACTION_LABEL: Record<string, string> = {
@@ -477,6 +478,13 @@ export function SettingsDialog({ open, onClose, initialSection }: Props) {
   const [iconOpacity, changeIconOpacity] = useDebouncedSetting(settings.icons.opacity, (v) =>
     update({ icons: { opacity: v } }),
   );
+  const [iconBgOpacity, changeIconBgOpacity] = useDebouncedSetting(settings.icons.backgroundOpacity, (v) =>
+    update({ icons: { backgroundOpacity: v } }),
+  );
+  const iconBgOverride =
+    settings.icons.background === 'custom'
+      ? { color: settings.icons.backgroundColor, opacity: iconBgOpacity }
+      : undefined;
   const [gapX, changeGapX] = useDebouncedSetting(settings.icons.gapX, (v) =>
     update({ icons: settings.icons.gapSync ? { gapX: v, gapY: v } : { gapX: v } }),
   );
@@ -1063,6 +1071,7 @@ export function SettingsDialog({ open, onClose, initialSection }: Props) {
                             iconName="github"
                             size={34}
                             radius={o.id === 'circle' ? 17 : Math.min(12, Math.round(34 * (settings.icons.radius / Math.max(1, settings.icons.size))))}
+                            background={iconBgOverride}
                           />
                         </span>
                         <span className={`text-xs ${isActive ? 'font-medium text-accent' : 'text-slate-500'}`}>{o.label}</span>
@@ -1094,6 +1103,66 @@ export function SettingsDialog({ open, onClose, initialSection }: Props) {
                     label="图标不透明度"
                   />
                 </Row>
+              </Card>
+
+              <Card title="图标背景">
+                <Row label="背景样式" desc="跟随图标：保留各图标自带背景；自定义：所有图标统一背景色，可调为透明">
+                  <div className="flex overflow-hidden rounded-lg border border-slate-200 text-xs">
+                    {(['auto', 'custom'] as const).map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        aria-pressed={settings.icons.background === mode}
+                        onClick={() => update({ icons: { background: mode } })}
+                        className={`px-3 py-1.5 transition ${
+                          settings.icons.background === mode
+                            ? 'bg-accent text-white'
+                            : 'bg-white text-slate-500 hover:bg-slate-50'
+                        }`}
+                      >
+                        {mode === 'auto' ? '跟随图标' : '自定义'}
+                      </button>
+                    ))}
+                  </div>
+                </Row>
+                {settings.icons.background === 'custom' && (
+                  <>
+                    <Row label="背景颜色" stack>
+                      <Swatches
+                        value={settings.icons.backgroundColor}
+                        onChange={(v) => update({ icons: { backgroundColor: v } })}
+                        options={ICON_BG_COLORS}
+                      />
+                    </Row>
+                    <Row
+                      label="背景不透明度"
+                      desc={iconBgOpacity <= 0 ? '透明（仅显示图标图形）' : `${Math.round(iconBgOpacity * 100)}%`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <Slider
+                          min={0}
+                          max={1}
+                          step={0.05}
+                          value={iconBgOpacity}
+                          onChange={changeIconBgOpacity}
+                          label="图标背景不透明度"
+                        />
+                        <button
+                          type="button"
+                          aria-pressed={iconBgOpacity <= 0}
+                          onClick={() => changeIconBgOpacity(0)}
+                          className={`rounded-lg border px-2 py-1 text-[11px] transition ${
+                            iconBgOpacity <= 0
+                              ? 'border-accent bg-accent text-white'
+                              : 'border-slate-200 text-slate-500 hover:bg-slate-50'
+                          }`}
+                        >
+                          透明
+                        </button>
+                      </div>
+                    </Row>
+                  </>
+                )}
               </Card>
 
               <Card title="间距">
@@ -1184,6 +1253,7 @@ export function SettingsDialog({ open, onClose, initialSection }: Props) {
                       iconName="github"
                       size={settings.icons.size}
                       radius={settings.icons.shape === 'circle' ? settings.icons.size / 2 : settings.icons.radius}
+                      background={iconBgOverride}
                     />
                     {settings.icons.showLabel && (
                       <span
@@ -1947,7 +2017,7 @@ export function SettingsDialog({ open, onClose, initialSection }: Props) {
                   <div className="min-w-0">
                     <div className="text-sm font-medium text-slate-800">重置图标外观</div>
                     <p className="mt-1 text-xs leading-relaxed text-slate-500">
-                      恢复默认的图标大小、形状、圆角、间距、透明度、名称样式与最大宽度，不影响图标数据与排序。
+                      恢复默认的图标大小、形状、圆角、间距、透明度、背景、名称样式与最大宽度，不影响图标数据与排序。
                     </p>
                     {iconResetNotice && <p className="mt-1 text-xs text-emerald-600">{iconResetNotice}</p>}
                   </div>

@@ -1,11 +1,10 @@
 import { useSortable } from '@dnd-kit/sortable';
-import { CSS } from '@dnd-kit/utilities';
 import { Folder, FolderPlus, MoreHorizontal } from 'lucide-react';
 import type { Node } from '@roamtab/shared';
 import { useAppStore } from '../store/useAppStore';
-import { BuiltinIcon } from './BuiltinIcon';
+import { BuiltinIcon, hexToRgba, type IconBackgroundOverride } from './BuiltinIcon';
 
-export type TileDropState = 'group' | 'candidate' | 'into' | null;
+export type TileDropState = 'group' | 'candidate' | 'into' | 'folder-candidate' | null;
 
 interface Props {
   node: Node;
@@ -48,16 +47,32 @@ export function TileContent({
   const miniGap = Math.max(2, Math.round(size * 0.06));
   const miniPad = Math.round(size * 0.13);
   const miniRadius = icons.shape === 'circle' ? miniSize / 2 : Math.max(4, Math.round(miniSize * 0.26));
+  // 图标背景自定义：统一底色与不透明度（0 即透明）；auto 时各图标保持自带背景
+  const bgOverride: IconBackgroundOverride | undefined =
+    icons.background === 'custom' ? { color: icons.backgroundColor, opacity: icons.backgroundOpacity } : undefined;
+  const folderBgStyle = bgOverride
+    ? {
+        background: hexToRgba(bgOverride.color, bgOverride.opacity),
+        borderColor: bgOverride.opacity > 0 ? 'rgba(255,255,255,0.6)' : 'transparent',
+        boxShadow: bgOverride.opacity > 0 ? '0 10px 26px -10px rgba(0,0,0,0.45)' : 'none',
+        backdropFilter: bgOverride.opacity > 0 ? 'blur(16px)' : undefined,
+      }
+    : undefined;
 
   const iconBox = (
     <div
+      data-icon-box=""
       className="relative shrink-0 transition-transform duration-200 group-hover:scale-[1.04]"
       style={{ opacity: icons.opacity }}
     >
       {isFolder ? (
         <div
-          style={{ width: size, height: size, borderRadius: boxRadius }}
-          className="relative flex items-center justify-center overflow-hidden border border-white/60 bg-gradient-to-br from-white/60 via-white/40 to-white/20 shadow-[0_10px_26px_-10px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.55)] backdrop-blur-xl"
+          style={folderBgStyle ? { width: size, height: size, borderRadius: boxRadius, ...folderBgStyle } : { width: size, height: size, borderRadius: boxRadius }}
+          className={`relative flex items-center justify-center overflow-hidden border ${
+            bgOverride
+              ? ''
+              : 'border-white/60 bg-gradient-to-br from-white/60 via-white/40 to-white/20 shadow-[0_10px_26px_-10px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.55)] backdrop-blur-xl'
+          }`}
           onClick={(e) => {
             e.stopPropagation();
             onToggleFolder(node.id);
@@ -91,6 +106,7 @@ export function TileContent({
                   siteUrl={child.url}
                   size={miniSize}
                   radius={miniRadius}
+                  background={bgOverride}
                 />
               ))}
             </div>
@@ -108,6 +124,7 @@ export function TileContent({
           siteUrl={node.url}
           size={size}
           radius={boxRadius}
+          background={bgOverride}
         />
       )}
     </div>
@@ -185,14 +202,14 @@ export function SortableTile({
   const layout = useAppStore((s) => s.settings.layout);
   const { icons } = useAppStore((s) => s.settings);
   const iconSize = icons.size;
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+  const { attributes, listeners, setNodeRef, isDragging } = useSortable({
     id: node.id,
     data: { type: 'node', node },
   });
 
+  // 拖拽时网格不实时位移（不使用 sortable 的 transform）：落点完全由指针命中的格子/图标决定，
+  // 避免图标在拖动中互相挤动导致落点漂移、误触合并文件夹
   const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
     // 拖动中的图标本体由 DragOverlay 浮起，原位只留一块灰色磨砂占位（iTab 风格）
     opacity: 1,
     // 触摸端交给 TouchSensor（长按约 0.2s 才进入拖拽），平时保持页面可滚动
@@ -215,14 +232,14 @@ export function SortableTile({
       ? '!border-transparent bg-white/[0.16] shadow-[0_12px_32px_-10px_rgba(0,0,0,0.5)] ring-2 ring-accent'
       : dropState === 'into'
         ? '!border-transparent bg-white/[0.18] ring-2 ring-white/80'
-        : dropState === 'candidate'
+        : dropState === 'candidate' || dropState === 'folder-candidate'
           ? '!border-white/40 bg-white/[0.14]'
           : '';
 
   const title =
     node.type === 'folder'
       ? `${node.name}（点击展开或收起，拖动可移动）`
-      : `${node.name}（拖动排序；拖到另一个图标上停留可合并为文件夹）`;
+      : `${node.name}（拖动排序；按住停留片刻可合并为文件夹）`;
 
   return (
     <div className={`relative ${fill ? 'h-full w-full' : 'w-full'}`}>
@@ -244,12 +261,22 @@ export function SortableTile({
       >
         {dropState === 'group' && (
           <span className="animate-pop-in pointer-events-none absolute -top-2.5 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full bg-accent px-2 py-0.5 text-[10px] font-medium text-white shadow-lg">
-            <FolderPlus size={11} /> 合并为文件夹
+            <FolderPlus size={11} /> 松开合并为文件夹
           </span>
         )}
         {dropState === 'into' && (
           <span className="animate-pop-in pointer-events-none absolute -top-2.5 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full bg-white px-2 py-0.5 text-[10px] font-medium text-slate-800 shadow-lg">
             <Folder size={11} /> 松开移入文件夹
+          </span>
+        )}
+        {dropState === 'candidate' && (
+          <span className="animate-pop-in pointer-events-none absolute -top-2.5 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-medium text-slate-600 shadow-lg">
+            <FolderPlus size={11} /> 按住停留可合并
+          </span>
+        )}
+        {dropState === 'folder-candidate' && (
+          <span className="animate-pop-in pointer-events-none absolute -top-2.5 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-medium text-slate-600 shadow-lg">
+            <Folder size={11} /> 按住停留可移入
           </span>
         )}
         {isDragging ? (

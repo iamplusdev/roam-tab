@@ -53,3 +53,40 @@ describe('图标分组设置', () => {
     expect(cleaned.showGroupSwitcher).toBeUndefined();
   });
 });
+
+describe('图标背景设置', () => {
+  it('默认跟随图标背景', () => {
+    expect(DEFAULT_SETTINGS.icons.background).toBe('auto');
+    expect(DEFAULT_SETTINGS.icons.backgroundColor).toBe('#ffffff');
+    expect(DEFAULT_SETTINGS.icons.backgroundOpacity).toBe(1);
+  });
+
+  it('自定义背景色与透明度可保存，透明度允许到 0（透明）', () => {
+    const next = mergeSettings(DEFAULT_SETTINGS, {
+      icons: { background: 'custom', backgroundColor: '#0f172a', backgroundOpacity: 0 },
+    });
+    expect(next.icons.background).toBe('custom');
+    expect(next.icons.backgroundColor).toBe('#0f172a');
+    expect(next.icons.backgroundOpacity).toBe(0);
+    // 只更新透明度时其它图标设置保持
+    const half = mergeSettings(next, { icons: { backgroundOpacity: 0.35 } });
+    expect(half.icons.background).toBe('custom');
+    expect(half.icons.backgroundColor).toBe('#0f172a');
+    expect(half.icons.backgroundOpacity).toBe(0.35);
+  });
+
+  it('清洗非法背景模式、颜色与越界透明度', () => {
+    const cleaned = sanitizeSettingsPatch({
+      icons: {
+        background: 'neon' as never,
+        backgroundColor: 'red',
+        backgroundOpacity: 5,
+      },
+    });
+    expect(cleaned.icons?.background).toBeUndefined();
+    expect(cleaned.icons?.backgroundColor).toBeUndefined();
+    expect(cleaned.icons?.backgroundOpacity).toBe(1);
+    const negative = sanitizeSettingsPatch({ icons: { backgroundOpacity: -2 } });
+    expect(negative.icons?.backgroundOpacity).toBe(0);
+  });
+});

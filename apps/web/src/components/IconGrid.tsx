@@ -49,8 +49,44 @@ interface MenuState {
 
 const FOLDER_CONTAINER_PREFIX = 'folder:';
 const ROOT_GRID_ID = 'grid:root';
-/** 拖到另一个图标上停留多久后进入“合并为文件夹”状态 */
-const GROUP_HOLD_MS = 550;
+/** 拖到另一个链接图标上并稳定停留多久后进入“合并为文件夹”状态 */
+const GROUP_HOLD_MS = 1000;
+/** 拖到文件夹图标上并稳定停留多久后才允许移入（避免拖拽排序时误入文件夹） */
+const FOLDER_HOLD_MS = 600;
+/** 停留计时期间允许的指针抖动范围（px），超出则重新计时 */
+const HOLD_MOVE_TOLERANCE = 10;
+
+type HoldKind = 'group' | 'folder';
+
+interface HoldTarget {
+  id: string;
+  kind: HoldKind;
+}
+
+/** 拖拽事件的指针坐标（优先取初始指针 + 位移；键盘拖拽回退到浮层中心） */
+function dragPointer(event: DragMoveEvent | DragOverEvent | DragEndEvent): { x: number; y: number } | null {
+  const ae = event.activatorEvent as Partial<PointerEvent> | null | undefined;
+  if (ae && typeof ae.clientX === 'number' && typeof ae.clientY === 'number') {
+    return { x: ae.clientX + event.delta.x, y: ae.clientY + event.delta.y };
+  }
+  const rect = event.active.rect.current.translated;
+  if (rect) return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  return null;
+}
+
+/** 指针是否位于目标图标的图标本体（不含名称与格子留白）内 */
+function withinIconBox(nodeId: string, point: { x: number; y: number }): boolean {
+  const box = document.querySelector<HTMLElement>(`[data-tile="${nodeId}"] [data-icon-box]`);
+  if (!box) return false;
+  const rect = box.getBoundingClientRect();
+  const pad = 4;
+  return (
+    point.x >= rect.left - pad &&
+    point.x <= rect.right + pad &&
+    point.y >= rect.top - pad &&
+    point.y <= rect.bottom + pad
+  );
+}
 
 /**
  * 碰撞检测：
@@ -61,6 +97,27 @@ const GROUP_HOLD_MS = 550;
 const collisionDetection: CollisionDetection = (args) => {
   const pointer = pointerWithin(args);
   if (pointer.length > 0) {
+    // 文件夹面板展开时，指针在面板内只考虑面板内的图标与容器，避免命中下层根网格图标
+    const p = args.pointerCoordinates;
+    const panel = p ? document.querySelector<HTMLElement>('[data-folder-panel]') : null;
+    if (p && panel) {
+      const rect = panel.getBoundingClientRect();
+      if (p.x >= rect.left && p.x <= rect.right && p.y >= rect.top && p.y <= rect.bottom) {
+        const panelId = panel.dataset.folderPanel;
+        const ids = new Set<string>([`${FOLDER_CONTAINER_PREFIX}${panelId}`]);
+        panel.querySelectorAll<HTMLElement>('[data-tile]').forEach((el) => {
+          if (el.dataset.tile) ids.add(el.dataset.tile);
+        });
+        const inPanel = pointer.filter((c) => ids.has(String(c.id)));
+        if (inPanel.length > 0) {
+          const nodesHit = inPanel.filter((c) => !String(c.id).startsWith(FOLDER_CONTAINER_PREFIX));
+          const others = nodesHit.filter((c) => c.id !== args.active.id);
+          if (others.length > 0) return others;
+          if (nodesHit.length > 0) return nodesHit;
+          return inPanel;
+        }
+      }
+    }
     // 拖拽时底部出现的分组胶囊优先作为落点
     const groupHits = pointer.filter((c) => String(c.id).startsWith(GROUP_DROP_PREFIX));
     if (groupHits.length > 0) return groupHits;
@@ -198,27 +255,52 @@ export function IconGrid() {
   const wheelAccumRef = useRef(0);
   const lastSwitchRef = useRef(0);
 
-  // 拖拽成组状态：hoverOverId 用于文件夹高亮，groupTargetId 表示停留已达成、松手即合并
+  // 拖拽停留状态：hoverOverId 用于高亮当前悬停图标，holdTarget 表示稳定停留已达成（松手生效）
   const [hoverOverId, setHoverOverId] = useState<string | null>(null);
-  const [groupTargetId, setGroupTargetId] = useState<string | null>(null);
-  const groupTargetRef = useRef<string | null>(null);
-  const groupCandidateRef = useRef<string | null>(null);
-  const groupTimerRef = useRef<number | null>(null);
+  const [holdTarget, setHoldTarget] = useState<HoldTarget | null>(null);
+  const holdTargetRef = useRef<HoldTarget | null>(null);
+  const holdCandidateRef = useRef<{ id: string; kind: HoldKind; x: number; y: number } | null>(null);
+  const holdTimerRef = useRef<number | null>(null);
 
-  const clearGroupTimer = useCallback(() => {
-    if (groupTimerRef.current !== null) {
-      window.clearTimeout(groupTimerRef.current);
-      groupTimerRef.current = null;
+  const clearHoldTimer = useCallback(() => {
+    if (holdTimerRef.current !== null) {
+      window.clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
     }
   }, []);
 
+  const clearHold = useCallback(() => {
+    clearHoldTimer();
+    holdCandidateRef.current = null;
+    if (holdTargetRef.current !== null) {
+      holdTargetRef.current = null;
+      setHoldTarget(null);
+    }
+  }, [clearHoldTimer]);
+
+  /** 开始/重新开始停留计时：只有指针稳定停留在目标图标本体上达到阈值才会生效 */
+  const startHold = useCallback(
+    (id: string, kind: HoldKind, x: number, y: number) => {
+      clearHoldTimer();
+      holdCandidateRef.current = { id, kind, x, y };
+      if (holdTargetRef.current !== null) {
+        holdTargetRef.current = null;
+        setHoldTarget(null);
+      }
+      holdTimerRef.current = window.setTimeout(() => {
+        holdTimerRef.current = null;
+        const target: HoldTarget = { id, kind };
+        holdTargetRef.current = target;
+        setHoldTarget(target);
+      }, kind === 'group' ? GROUP_HOLD_MS : FOLDER_HOLD_MS);
+    },
+    [clearHoldTimer],
+  );
+
   const resetDropState = useCallback(() => {
-    clearGroupTimer();
-    groupCandidateRef.current = null;
-    groupTargetRef.current = null;
-    setGroupTargetId(null);
+    clearHold();
     setHoverOverId(null);
-  }, [clearGroupTimer]);
+  }, [clearHold]);
 
   /**
    * 拖拽落点占位（iTab 风格）：指针落在空白格子时，在该格画一块灰色磨砂圆角方块。
@@ -242,13 +324,7 @@ export function IconGrid() {
       hint.style.opacity = '0';
       return;
     }
-    const ae = event.activatorEvent as Partial<PointerEvent> | null | undefined;
-    let p: { x: number; y: number } | null = null;
-    if (ae && typeof ae.clientX === 'number' && typeof ae.clientY === 'number') {
-      p = { x: ae.clientX + event.delta.x, y: ae.clientY + event.delta.y };
-    }
-    const rect = event.active.rect.current.translated;
-    if (!p && rect) p = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    const p = dragPointer(event);
     if (!p) {
       hint.style.opacity = '0';
       return;
@@ -264,7 +340,7 @@ export function IconGrid() {
     hint.style.opacity = '1';
   }, []);
 
-  useEffect(() => () => clearGroupTimer(), [clearGroupTimer]);
+  useEffect(() => () => clearHoldTimer(), [clearHoldTimer]);
 
   const sensors = useSensors(
     // 鼠标：移动超过 6px 才进入拖拽；触摸：交给 TouchSensor，轻扫可正常滚动页面，按住约 0.2s 后拖动图标
@@ -395,7 +471,7 @@ export function IconGrid() {
       toggleFolderSolo(node.id);
       return;
     }
-    // 统一策略：手动指定优先，否则按可达范围内的 局域网 → 外网V4 → 外网V6 → 组网 选择
+    // 统一策略：手动指定优先，否则按可达范围内实测延迟最低的地址打开
     const picked = pickNodeAddress(node, networkOverride, reachability);
     if (!picked) return;
     openLinkUrl(picked.url);
@@ -407,57 +483,81 @@ export function IconGrid() {
     resetDropState();
   };
 
-  // 拖到另一个根级链接图标上并停留片刻 → 标记为可合并成文件夹
-  const handleDragOver = useCallback(
-    (event: DragOverEvent) => {
+  /**
+   * 停留判定（onDragOver 与 onDragMove 共用）：
+   * - 链接拖到根级链接图标本体上：开始合并文件夹停留计时（1s 且指针稳定）；
+   * - 链接拖到根级文件夹图标本体上：开始移入文件夹停留计时（0.6s 且指针稳定）；
+   * - 指针在格子边缘/名称上或移出图标本体：立即清除计时，拖拽经过不会误触合并/移入。
+   * 注意：over 只在进入瓦片时变化，指针从格子边缘继续移到图标中心需要由 onDragMove 补判。
+   */
+  const syncHold = useCallback(
+    (event: DragOverEvent | DragMoveEvent) => {
       const { active, over } = event;
-      updateDropHint(event);
       const overId = over ? String(over.id) : null;
-      setHoverOverId(overId);
       const activeDrag = nodes.find((n) => n.id === active.id);
       const overNode =
-        overId && !overId.startsWith(FOLDER_CONTAINER_PREFIX)
+        overId &&
+        !overId.startsWith(FOLDER_CONTAINER_PREFIX) &&
+        !overId.startsWith('grid:') &&
+        !overId.startsWith(GROUP_DROP_PREFIX)
           ? nodes.find((n) => n.id === overId)
           : undefined;
-      const canGroup =
-        !!activeDrag &&
+      let kind: HoldKind | null = null;
+      if (
+        activeDrag &&
         activeDrag.type === 'link' &&
-        !!overNode &&
-        overNode.type === 'link' &&
+        overNode &&
         overNode.id !== activeDrag.id &&
-        overNode.parentId === null;
-
-      if (!canGroup) {
-        clearGroupTimer();
-        groupCandidateRef.current = null;
-        if (groupTargetRef.current !== null) {
-          groupTargetRef.current = null;
-          setGroupTargetId(null);
-        }
+        overNode.parentId === null
+      ) {
+        if (overNode.type === 'link') kind = 'group';
+        else if (overNode.type === 'folder') kind = 'folder';
+      }
+      if (!kind || !overNode) {
+        clearHold();
         return;
       }
-
-      if (groupCandidateRef.current === overNode!.id) return;
-      clearGroupTimer();
-      groupCandidateRef.current = overNode!.id;
-      if (groupTargetRef.current !== null) {
-        groupTargetRef.current = null;
-        setGroupTargetId(null);
+      const point = dragPointer(event);
+      if (!point || !withinIconBox(overNode.id, point)) {
+        clearHold();
+        return;
       }
-      const candidateId = overNode!.id;
-      groupTimerRef.current = window.setTimeout(() => {
-        groupTimerRef.current = null;
-        groupTargetRef.current = candidateId;
-        setGroupTargetId(candidateId);
-      }, GROUP_HOLD_MS);
+      const candidate = holdCandidateRef.current;
+      if (
+        candidate &&
+        candidate.id === overNode.id &&
+        candidate.kind === kind &&
+        Math.hypot(point.x - candidate.x, point.y - candidate.y) <= HOLD_MOVE_TOLERANCE
+      ) {
+        return;
+      }
+      startHold(overNode.id, kind, point.x, point.y);
     },
-    [nodes, clearGroupTimer, updateDropHint],
+    [nodes, clearHold, startHold],
   );
 
-  const handleDragEnd = async ({ active, over, activatorEvent, delta }: DragEndEvent) => {
+  const handleDragOver = useCallback(
+    (event: DragOverEvent) => {
+      updateDropHint(event);
+      setHoverOverId(event.over ? String(event.over.id) : null);
+      syncHold(event);
+    },
+    [updateDropHint, syncHold],
+  );
+
+  const handleDragMove = useCallback(
+    (event: DragMoveEvent) => {
+      updateDropHint(event);
+      syncHold(event);
+    },
+    [updateDropHint, syncHold],
+  );
+
+  const handleDragEnd = async (event: DragEndEvent) => {
+    const { active, over } = event;
     setActiveId(null);
     hideDropHint();
-    const groupTarget = groupTargetRef.current;
+    const hold = holdTargetRef.current;
     resetDropState();
     if (!over) return;
 
@@ -476,27 +576,17 @@ export function IconGrid() {
     }
 
     // 已完成停留：松手把两个链接合并成新文件夹，并打开命名弹窗
-    if (groupTarget && overId === groupTarget) {
-      const folder = await groupNodes(activeNode.id, groupTarget);
+    if (hold?.kind === 'group' && overId === hold.id) {
+      const folder = await groupNodes(activeNode.id, hold.id);
       if (folder) setEditing(folder);
       return;
     }
 
-    // 指针位置（用于把图标放到任意空白格子）
-    const pointerPoint = (): { x: number; y: number } | null => {
-      const ae = activatorEvent as Partial<PointerEvent> | null | undefined;
-      if (ae && typeof ae.clientX === 'number' && typeof ae.clientY === 'number') {
-        return { x: ae.clientX + delta.x, y: ae.clientY + delta.y };
-      }
-      const rect = active.rect.current.translated;
-      if (rect) return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-      return null;
-    };
     const slotAtGrid = (key: string): number | null => {
       const el = Array.from(document.querySelectorAll<HTMLElement>('[data-grid]')).find(
         (node) => node.dataset.grid === key,
       );
-      const p = pointerPoint();
+      const p = dragPointer(event);
       if (!el || !p) return null;
       return gridSlotAtPoint(el, p.x, p.y);
     };
@@ -519,8 +609,9 @@ export function IconGrid() {
       overNode = nodes.find((n) => n.id === overId);
       if (!overNode) return;
       if (overNode.type === 'folder') {
-        // 落在文件夹图标上 → 移入该文件夹末尾（文件夹本身不允许嵌套）
+        // 落在文件夹图标上：必须先在图标本体上稳定停留片刻，松手才移入该文件夹末尾（文件夹本身不允许嵌套）
         if (activeIsFolder) return;
+        if (hold?.kind !== 'folder' || hold.id !== overNode.id) return;
         targetParent = overNode.id;
       } else {
         targetParent = overNode.parentId;
@@ -658,16 +749,10 @@ export function IconGrid() {
 
   const dropStateFor = (node: Node): TileDropState => {
     if (!activeNode || activeNode.id === node.id) return null;
-    if (groupTargetId === node.id) return 'group';
-    if (activeNode.type === 'link' && node.type === 'folder' && hoverOverId === node.id) return 'into';
-    if (
-      activeNode.type === 'link' &&
-      node.type === 'link' &&
-      node.parentId === null &&
-      hoverOverId === node.id
-    ) {
-      return 'candidate';
-    }
+    if (holdTarget?.id === node.id) return holdTarget.kind === 'group' ? 'group' : 'into';
+    if (hoverOverId !== node.id || activeNode.type !== 'link' || node.parentId !== null) return null;
+    if (node.type === 'link') return 'candidate';
+    if (node.type === 'folder') return 'folder-candidate';
     return null;
   };
 
@@ -804,7 +889,7 @@ export function IconGrid() {
       sensors={sensors}
       collisionDetection={collisionDetection}
       onDragStart={handleDragStart}
-      onDragMove={updateDropHint}
+      onDragMove={handleDragMove}
       onDragOver={handleDragOver}
       onDragCancel={() => {
         setActiveId(null);

@@ -125,6 +125,8 @@ export interface WebDavSettings {
 
 export type WallpaperPreset = 'snow' | 'dawn' | 'dusk' | 'ocean' | 'plain';
 export type IconShape = 'rounded' | 'circle';
+/** 图标背景模式：auto 跟随各图标自带背景，custom 使用统一自定义背景（可调为透明） */
+export type IconBackgroundMode = 'auto' | 'custom';
 export type ClockFont = 'default' | 'harmony' | 'serif' | 'mono';
 export type SidebarPosition = 'left' | 'right';
 
@@ -181,6 +183,12 @@ export interface Settings {
     radius: number;
     /** 图标不透明度（0.2–1） */
     opacity: number;
+    /** 图标背景模式 */
+    background: IconBackgroundMode;
+    /** 自定义背景色（十六进制） */
+    backgroundColor: string;
+    /** 图标背景不透明度（0–1，0 表示完全透明） */
+    backgroundOpacity: number;
     /** 图标横向间距（px） */
     gapX: number;
     /** 图标纵向间距（px） */
@@ -308,6 +316,9 @@ export const DEFAULT_SETTINGS: Settings = {
     shape: 'rounded',
     radius: 12,
     opacity: 1,
+    background: 'auto',
+    backgroundColor: '#ffffff',
+    backgroundOpacity: 1,
     gapX: 8,
     gapY: 8,
     gapSync: true,
@@ -378,6 +389,13 @@ export function sanitizeSettingsPatch(patch: SettingsPatch): SettingsPatch {
     else delete next.radius;
     if (typeof next.opacity === 'number' && Number.isFinite(next.opacity)) next.opacity = round2(clamp(next.opacity, 0.2, 1));
     else delete next.opacity;
+    if (next.background && !['auto', 'custom'].includes(next.background)) delete next.background;
+    if (typeof next.backgroundColor !== 'string' || !HEX_COLOR.test(next.backgroundColor)) delete next.backgroundColor;
+    if (typeof next.backgroundOpacity === 'number' && Number.isFinite(next.backgroundOpacity)) {
+      next.backgroundOpacity = round2(clamp(next.backgroundOpacity, 0, 1));
+    } else {
+      delete next.backgroundOpacity;
+    }
     if (typeof next.gapX === 'number' && Number.isFinite(next.gapX)) next.gapX = clamp(Math.round(next.gapX), 4, 64);
     else delete next.gapX;
     if (typeof next.gapY === 'number' && Number.isFinite(next.gapY)) next.gapY = clamp(Math.round(next.gapY), 4, 64);
