@@ -102,6 +102,9 @@ export function CalendarWidget({ size, onOpenDetail }: Props) {
               <button
                 key={cell.dateKey}
                 type="button"
+                data-today-cell={isToday ? '' : undefined}
+                aria-current={isToday ? 'date' : undefined}
+                title={isToday ? '今天' : undefined}
                 onClick={(e) => {
                   e.stopPropagation();
                   onOpenDetail(cell.info);

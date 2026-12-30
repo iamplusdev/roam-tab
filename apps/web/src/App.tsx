@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { FolderPlus, Settings, UserRound, X } from 'lucide-react';
 import { Backdrop } from './components/Backdrop';
 import { Clock } from './components/Clock';
@@ -61,6 +61,37 @@ export default function App() {
   const sidebarLeft = settings.sidebar.position === 'left';
   // 侧边栏只占桌面/平板横向空间的留白，移动端隐藏侧栏并使用右上角快捷入口
   const sidePad = showSidebar ? (sidebarLeft ? 'md:pl-20' : 'md:pr-20') : '';
+  // 网格滚动区：滚轮滚动时在上下边缘做渐隐遮罩，避免图标被硬边裁掉一部分
+  const gridScrollRef = useRef<HTMLDivElement>(null);
+  const [scrollFade, setScrollFade] = useState({ top: false, bottom: false });
+  const updateScrollFade = useCallback(() => {
+    const el = gridScrollRef.current;
+    if (!el) return;
+    const top = el.scrollTop > 1;
+    const bottom = el.scrollTop + el.clientHeight < el.scrollHeight - 1;
+    setScrollFade((prev) => (prev.top === top && prev.bottom === bottom ? prev : { top, bottom }));
+  }, []);
+  useEffect(() => {
+    updateScrollFade();
+    const el = gridScrollRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(updateScrollFade);
+    ro.observe(el);
+    Array.from(el.children).forEach((child) => ro.observe(child));
+    window.addEventListener('resize', updateScrollFade);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', updateScrollFade);
+    };
+  }, [updateScrollFade, nodes, loading, settings.minimal]);
+  const scrollFadeMask =
+    scrollFade.top && scrollFade.bottom
+      ? 'linear-gradient(to bottom, transparent 0, #000 24px, #000 calc(100% - 24px), transparent 100%)'
+      : scrollFade.top
+        ? 'linear-gradient(to bottom, transparent 0, #000 24px)'
+        : scrollFade.bottom
+          ? 'linear-gradient(to top, transparent 0, #000 24px)'
+          : undefined;
 
   useEffect(() => {
     void load();
@@ -223,7 +254,23 @@ export default function App() {
 
         {!settings.minimal && (
           <div
+            ref={gridScrollRef}
             data-grid-scroll=""
+            data-scroll-fade={
+              scrollFade.top && scrollFade.bottom
+                ? 'both'
+                : scrollFade.top
+                  ? 'top'
+                  : scrollFade.bottom
+                    ? 'bottom'
+                    : 'none'
+            }
+            onScroll={updateScrollFade}
+            style={
+              scrollFadeMask
+                ? { maskImage: scrollFadeMask, WebkitMaskImage: scrollFadeMask }
+                : undefined
+            }
             className="hide-scrollbar mt-6 min-h-0 w-full flex-1 overflow-y-auto overscroll-contain pb-5 pt-3 sm:mt-10"
           >
             {loading && nodes.length === 0 ? (

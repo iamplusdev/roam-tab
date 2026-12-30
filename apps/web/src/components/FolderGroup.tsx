@@ -5,6 +5,7 @@ import { FolderOpen, X } from 'lucide-react';
 import type { Node } from '@roamtab/shared';
 import { useAppStore } from '../store/useAppStore';
 import { SortableTile } from './SortableTile';
+import { Portal } from './Portal';
 import { buildGridSlots } from '../lib/grid-slots';
 import { getIconGridMetrics } from '../lib/icon-grid';
 
@@ -25,7 +26,7 @@ interface Props {
 const MASK_Z_INDEX = 39;
 const PANEL_Z_INDEX = 40;
 
-export function FolderGroup({
+function FolderGroupInner({
   folder,
   children,
   onOpen,
@@ -185,5 +186,13 @@ export function FolderGroup({
         </div>
       </div>
     </>
+  );
+}
+
+export function FolderGroup(props: Props) {
+  return (
+    <Portal>
+      <FolderGroupInner {...props} />
+    </Portal>
   );
 }

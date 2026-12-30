@@ -3,9 +3,11 @@ import { HttpError } from '../http-error.js';
 const FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
 const AIR_URL = 'https://air-quality-api.open-meteo.com/v1/air-quality';
 const GEOCODE_URL = 'https://geocoding-api.open-meteo.com/v1/search';
+const REVERSE_GEOCODE_URL = 'https://api.bigdatacloud.net/data/reverse-geocode-client';
 const TIMEOUT_MS = 8000;
 const WEATHER_TTL = 10 * 60 * 1000;
 const CITY_TTL = 60 * 60 * 1000;
+const REVERSE_TTL = 24 * 60 * 60 * 1000;
 const MAX_CACHE = 200;
 
 export interface WeatherCurrent {
@@ -93,6 +95,13 @@ interface GeocodeResponse {
   }>;
 }
 
+interface ReverseGeocodeResponse {
+  city?: string;
+  locality?: string;
+  principalSubdivision?: string;
+  countryName?: string;
+}
+
 function num(v: unknown): number {
   return typeof v === 'number' && Number.isFinite(v) ? Math.round(v * 10) / 10 : 0;
 }
@@ -105,6 +114,7 @@ function nullableNum(v: unknown): number | null {
 export class WeatherService {
   private readonly weatherCache = new Map<string, { value: WeatherData; expires: number }>();
   private readonly cityCache = new Map<string, { value: CityResult[]; expires: number }>();
+  private readonly reverseCache = new Map<string, { value: { name: string | null }; expires: number }>();
 
   async getWeather(lat: number, lon: number): Promise<WeatherData> {
     if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
@@ -198,6 +208,33 @@ export class WeatherService {
         longitude: r.longitude!,
       }));
     this.put(this.cityCache, q, value, CITY_TTL);
+    return value;
+  }
+
+  /**
+   * 浏览器定位坐标 -> 中文地名（用于天气组件「定位」按钮）。
+   * 反查服务不可用时返回 name: null，前端回退显示「当前位置」，不阻塞天气请求。
+   */
+  async reverseGeocode(lat: number, lon: number): Promise<{ name: string | null }> {
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+      throw new HttpError(400, '经纬度不合法');
+    }
+    const key = `${lat.toFixed(3)},${lon.toFixed(3)}`;
+    const cached = this.reverseCache.get(key);
+    if (cached && cached.expires > Date.now()) return cached.value;
+
+    let value: { name: string | null } = { name: null };
+    try {
+      const url = `${REVERSE_GEOCODE_URL}?latitude=${lat}&longitude=${lon}&localityLanguage=zh-Hans`;
+      const data = await fetchJson<ReverseGeocodeResponse>(url);
+      const name = [data.locality, data.city, data.principalSubdivision, data.countryName]
+        .map((v) => (typeof v === 'string' ? v.trim() : ''))
+        .find((v) => v.length > 0);
+      value = { name: name ?? null };
+    } catch {
+      // 地名反查失败不影响定位本身，前端用「当前位置」兜底
+    }
+    this.put(this.reverseCache, key, value, REVERSE_TTL);
     return value;
   }
 

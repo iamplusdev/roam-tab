@@ -479,4 +479,14 @@ export async function registerApi(app: FastifyInstance, opts: ApiOptions) {
     const { q } = request.query as { q?: string };
     return { cities: await weatherService.searchCities(q ?? '') };
   });
+
+  app.get(`${prefix}/widgets/reverse-geocode`, async (request, reply) => {
+    const { lat, lon } = request.query as { lat?: string; lon?: string };
+    const latitude = Number(lat);
+    const longitude = Number(lon);
+    if (lat === undefined || lon === undefined || !Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+      return reply.code(400).send({ error: '请提供合法的经纬度 lat 与 lon' });
+    }
+    return weatherService.reverseGeocode(latitude, longitude);
+  });
 }

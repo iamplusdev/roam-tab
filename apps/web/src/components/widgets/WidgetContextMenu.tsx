@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Expand, Move, Trash2 } from 'lucide-react';
 import { WIDGET_SIZES, type Node, type WidgetSize } from '@roamtab/shared';
+import { Portal } from '../Portal';
 
 interface Props {
   node: Node;
@@ -15,7 +16,7 @@ interface Props {
 }
 
 /** 小组件右键菜单：尺寸切换、查看详情、删除、编辑模式 */
-export function WidgetContextMenu({
+function WidgetContextMenuInner({
   node,
   x,
   y,
@@ -148,5 +149,13 @@ export function WidgetContextMenu({
     >
       {body}
     </div>
+  );
+}
+
+export function WidgetContextMenu(props: Props) {
+  return (
+    <Portal>
+      <WidgetContextMenuInner {...props} />
+    </Portal>
   );
 }

@@ -23,6 +23,7 @@ import {
   type NetworkScope,
 } from '@roamtab/shared';
 import { BuiltinIcon } from './BuiltinIcon';
+import { Portal } from './Portal';
 import {
   useCurrentNetworkScope,
   useNetworkEnvStore,
@@ -125,7 +126,7 @@ function useIsCompact(): boolean {
   return compact;
 }
 
-export function ContextMenu({
+function ContextMenuInner({
   node,
   x,
   y,
@@ -708,5 +709,13 @@ export function ContextMenu({
         <Trash2 size={15} /> 删除
       </button>
     </div>
+  );
+}
+
+export function ContextMenu(props: Props) {
+  return (
+    <Portal>
+      <ContextMenuInner {...props} />
+    </Portal>
   );
 }

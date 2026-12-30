@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { MapPin, Search, X } from 'lucide-react';
+import { LocateFixed, MapPin, Search, X } from 'lucide-react';
 import type { Node, WidgetConfig } from '@roamtab/shared';
 import { api } from '../../lib/api';
 import {
@@ -57,6 +57,8 @@ export function WeatherDetailDialog({ open, onClose, node, onUpdateConfig }: Pro
   const [query, setQuery] = useState('');
   const [cities, setCities] = useState<CityResult[]>([]);
   const [searching, setSearching] = useState(false);
+  const [locating, setLocating] = useState(false);
+  const [locateMsg, setLocateMsg] = useState<{ kind: 'info' | 'error'; text: string } | null>(null);
 
   const lat = node.widgetConfig?.latitude ?? DEFAULT_CITY.latitude;
   const lon = node.widgetConfig?.longitude ?? DEFAULT_CITY.longitude;
@@ -94,6 +96,56 @@ export function WeatherDetailDialog({ open, onClose, node, onUpdateConfig }: Pro
   const info = weatherInfo(cur?.weatherCode ?? 0);
   const today = weather?.daily[0];
 
+  /** 获取浏览器当前定位，并反查中文地名后写入组件配置 */
+  const locateMe = () => {
+    if (locating) return;
+    if (!navigator.geolocation) {
+      setLocateMsg({ kind: 'error', text: '当前浏览器不支持定位，请手动搜索城市' });
+      return;
+    }
+    // 浏览器只在 HTTPS 或 localhost 下允许定位，局域网 HTTP 访问时提前给出明确提示
+    if (!window.isSecureContext) {
+      setLocateMsg({ kind: 'error', text: '定位需要 HTTPS 或 localhost 访问，请手动搜索城市' });
+      return;
+    }
+    setLocateMsg({ kind: 'info', text: '正在获取当前位置…' });
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const latitude = Math.round(pos.coords.latitude * 10000) / 10000;
+        const longitude = Math.round(pos.coords.longitude * 10000) / 10000;
+        void api
+          .reverseGeocode(latitude, longitude)
+          .then((res) => res.name)
+          .catch(() => null)
+          .then((name) => {
+            onUpdateConfig({
+              ...node.widgetConfig,
+              city: name || '当前位置',
+              latitude,
+              longitude,
+            });
+            setLocating(false);
+            setLocateMsg(null);
+            setCityOpen(false);
+            setQuery('');
+            setCities([]);
+          });
+      },
+      (err) => {
+        setLocating(false);
+        const text =
+          err.code === 1
+            ? '定位权限被拒绝，请在浏览器中允许定位后重试'
+            : err.code === 2
+              ? '无法获取当前位置，请检查系统定位服务'
+              : '定位超时，请稍后重试';
+        setLocateMsg({ kind: 'error', text });
+      },
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 5 * 60 * 1000 },
+    );
+  };
+
   return (
     <Modal
       open={open}
@@ -130,16 +182,39 @@ export function WeatherDetailDialog({ open, onClose, node, onUpdateConfig }: Pro
 
       {cityOpen && (
         <div className="mt-3 rounded-2xl border border-white/20 bg-white/10 p-3">
-          <div className="relative">
-            <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-white/70" />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索城市（如：临颍、北京、Shanghai）"
-              aria-label="搜索城市"
-              className="h-9 w-full rounded-full border border-white/25 bg-white/15 pl-9 pr-3 text-xs text-white outline-none placeholder:text-white/60 focus:bg-white/25"
-            />
+          <div className="flex items-center gap-2">
+            <div className="relative min-w-0 flex-1">
+              <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-white/70" />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="搜索城市（如：临颍、北京、Shanghai）"
+                aria-label="搜索城市"
+                className="h-9 w-full rounded-full border border-white/25 bg-white/15 pl-9 pr-3 text-xs text-white outline-none placeholder:text-white/60 focus:bg-white/25"
+              />
+            </div>
+            <button
+              type="button"
+              data-locate-weather
+              onClick={locateMe}
+              disabled={locating}
+              aria-label="定位当前位置"
+              title="获取当前定位位置"
+              className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full border border-white/30 bg-white/15 px-3 text-xs font-medium text-white transition hover:bg-white/25 disabled:cursor-wait disabled:opacity-70"
+            >
+              <LocateFixed size={14} className={locating ? 'animate-pulse' : ''} />
+              {locating ? '定位中…' : '定位'}
+            </button>
           </div>
+          {locateMsg && (
+            <p
+              role={locateMsg.kind === 'error' ? 'alert' : 'status'}
+              data-locate-message
+              className={`mt-2 text-[11px] ${locateMsg.kind === 'error' ? 'text-amber-200' : 'text-white/75'}`}
+            >
+              {locateMsg.text}
+            </p>
+          )}
           {searching && <p className="mt-2 text-[11px] text-white/70">搜索中…</p>}
           {cities.length > 0 && (
             <div className="mt-2 grid max-h-40 grid-cols-1 gap-1 overflow-y-auto sm:grid-cols-2">

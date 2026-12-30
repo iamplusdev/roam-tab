@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CalendarDays, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { CalendarCheck, CalendarDays, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import type { CalendarDayInfo } from '../../lib/calendar-lunar';
 import { daySubLabel, getCalendarDayInfo, getMonthGrid } from '../../lib/calendar-lunar';
 import { holidaysOfYear, toDateKey, type HolidayPeriod } from '../../lib/holidays';
@@ -38,6 +38,14 @@ export function CalendarDetailDialog({ open, onClose, initialDay }: Props) {
     const d = new Date(year, month - 1 + delta, 1);
     setYear(d.getFullYear());
     setMonth(d.getMonth() + 1);
+  };
+
+  /** 回到今天：同时把选中日期与月历切回当天 */
+  const goToday = () => {
+    const info = getCalendarDayInfo(new Date());
+    setSelected(info);
+    setYear(info.year);
+    setMonth(info.month);
   };
 
   return (
@@ -81,6 +89,15 @@ export function CalendarDetailDialog({ open, onClose, initialDay }: Props) {
             <span className="min-w-[52px] text-center text-sm font-semibold text-slate-800">{month}月</span>
             <button type="button" aria-label="下一月" onClick={() => shiftMonth(1)} className="rounded-lg bg-slate-100 p-1 text-slate-600 transition hover:bg-slate-200">
               <ChevronRight size={15} />
+            </button>
+            <button
+              type="button"
+              data-back-today
+              onClick={goToday}
+              title="返回今天"
+              className="inline-flex items-center gap-1 rounded-lg bg-[#eff6ff] px-2 py-1 text-xs font-medium text-[#2f7cf6] transition hover:bg-[#dbeafe]"
+            >
+              <CalendarCheck size={13} /> 返回今天
             </button>
             <select
               aria-label="跳转到节假日"
@@ -128,6 +145,9 @@ export function CalendarDetailDialog({ open, onClose, initialDay }: Props) {
                 <button
                   key={cell.dateKey}
                   type="button"
+                  data-day-cell={cell.dateKey}
+                  data-today-cell={isToday ? '' : undefined}
+                  aria-current={isToday ? 'date' : undefined}
                   onClick={() => setSelected(cell.info)}
                   className={`relative flex min-h-[58px] flex-col items-center justify-center rounded-xl border text-center transition ${
                     isSelected
@@ -135,17 +155,29 @@ export function CalendarDetailDialog({ open, onClose, initialDay }: Props) {
                       : 'border-transparent hover:bg-slate-50'
                   } ${cell.inMonth ? '' : 'opacity-40'}`}
                 >
+                  {isToday && (
+                    <span
+                      data-today-badge
+                      className="absolute left-1 top-1 rounded-[4px] bg-[#2f7cf6] px-1 text-[9px] font-semibold leading-[14px] text-white"
+                    >
+                      今<span className="hidden sm:inline">天</span>
+                    </span>
+                  )}
                   <span className="relative">
                     <span
-                      className={`text-[15px] font-semibold ${
-                        highlight ? 'text-[#f05a5a]' : isToday ? 'text-[#2f7cf6]' : 'text-slate-800'
+                      className={`flex h-7 w-7 items-center justify-center rounded-full text-[15px] font-semibold ${
+                        isToday
+                          ? 'bg-[#2f7cf6] text-white shadow-[0_6px_12px_-6px_rgba(47,124,246,0.8)]'
+                          : highlight
+                            ? 'text-[#f05a5a]'
+                            : 'text-slate-800'
                       }`}
                     >
                       {cell.day}
                     </span>
                     {holiday && (
                       <span
-                        className={`absolute -right-5 -top-1 rounded px-0.5 text-[9px] font-bold text-white ${
+                        className={`absolute -right-4 -top-1 rounded px-0.5 text-[9px] font-bold text-white ${
                           holiday.kind === 'off' ? 'bg-[#f05a5a]' : 'bg-slate-500'
                         }`}
                       >
@@ -189,8 +221,11 @@ export function CalendarDetailDialog({ open, onClose, initialDay }: Props) {
 
         {/* 右侧：黄历与历法详情 */}
         <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/70">
-          <div className="text-center text-xs font-medium text-slate-500">
+          <div className="flex items-center justify-center gap-1.5 text-center text-xs font-medium text-slate-500">
             {selected.dateKey} {selected.weekLabel}
+            {selected.dateKey === todayKey && (
+              <span className="rounded bg-[#2f7cf6] px-1.5 py-0.5 text-[10px] font-semibold text-white">今天</span>
+            )}
           </div>
           <div className="mt-2 flex flex-col items-center">
             <div className="flex h-[74px] w-[66px] flex-col items-center justify-center rounded-[14px] bg-[#2f7cf6] text-white shadow-[0_8px_18px_-8px_rgba(47,124,246,0.7)]">

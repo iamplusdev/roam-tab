@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, LayoutGrid, Move } from 'lucide-react';
+import { Portal } from './Portal';
 
 interface Props {
   x: number;
@@ -13,7 +14,7 @@ interface Props {
 }
 
 /** 空白区域右键菜单（窄屏为底部操作面板） */
-export function BlankMenu({ x, y, onClose, onArrange, freeLayout, onToggleFreeLayout }: Props) {
+function BlankMenuInner({ x, y, onClose, onArrange, freeLayout, onToggleFreeLayout }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -161,5 +162,13 @@ export function BlankMenu({ x, y, onClose, onArrange, freeLayout, onToggleFreeLa
         <LayoutGrid size={15} className="text-slate-400" /> 自动整理
       </button>
     </div>
+  );
+}
+
+export function BlankMenu(props: Props) {
+  return (
+    <Portal>
+      <BlankMenuInner {...props} />
+    </Portal>
   );
 }

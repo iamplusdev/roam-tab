@@ -262,6 +262,10 @@ export const api = {
     request<WeatherData>(`/widgets/weather?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`),
   searchCities: (q: string) =>
     request<{ cities: CityResult[] }>(`/widgets/cities?q=${encodeURIComponent(q)}`),
+  reverseGeocode: (lat: number, lon: number) =>
+    request<{ name: string | null }>(
+      `/widgets/reverse-geocode?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`,
+    ),
   uploadWallpaper: (input: { filename?: string; mime: string; data: string }) =>
     request<{ ref: string; mime: string; size: number; url: string }>('/wallpapers', {
       method: 'POST',

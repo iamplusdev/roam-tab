@@ -42,6 +42,7 @@ import { BlankMenu } from './BlankMenu';
 import { getIconGridMetrics, getWidgetGridSpan, MAX_GRID_COLUMNS } from '../lib/icon-grid';
 import { WidgetTile } from './widgets/WidgetTile';
 import { WidgetContextMenu } from './widgets/WidgetContextMenu';
+import { Portal } from './Portal';
 
 // 详情弹窗按需加载（日历详情含黄历算法库，不进入首屏主包）
 const WeatherDetailDialog = lazy(() =>
@@ -896,24 +897,26 @@ export function IconGrid() {
     >
       <div ref={gridAreaRef} data-edit-mode={editMode ? '' : undefined}>
         {editMode && (
-          <div
-            data-edit-bar=""
-            role="status"
-            className="fixed left-1/2 top-[max(0.75rem,env(safe-area-inset-top))] z-40 flex -translate-x-1/2 items-center gap-2 rounded-full border border-white/25 bg-slate-900/55 px-3 py-1.5 text-xs font-medium text-white shadow-[0_10px_28px_-12px_rgba(6,24,48,0.65)] backdrop-blur-xl"
-          >
-            <Move size={14} className="shrink-0" />
-            <span className="whitespace-nowrap">编辑模式</span>
-            <span className="hidden whitespace-nowrap text-white/70 sm:inline">
-              拖动图标调整位置 · 点右上角 × 快速删除
-            </span>
-            <button
-              type="button"
-              onClick={() => setEditMode(false)}
-              className="ml-1 shrink-0 rounded-full bg-white/90 px-2.5 py-1 text-[11px] font-medium text-slate-800 transition hover:bg-white active:scale-95"
+          <Portal>
+            <div
+              data-edit-bar=""
+              role="status"
+              className="fixed left-1/2 top-[max(0.75rem,env(safe-area-inset-top))] z-40 flex -translate-x-1/2 items-center gap-2 rounded-full border border-white/25 bg-slate-900/55 px-3 py-1.5 text-xs font-medium text-white shadow-[0_10px_28px_-12px_rgba(6,24,48,0.65)] backdrop-blur-xl"
             >
-              完成
-            </button>
-          </div>
+              <Move size={14} className="shrink-0" />
+              <span className="whitespace-nowrap">编辑模式</span>
+              <span className="hidden whitespace-nowrap text-white/70 sm:inline">
+                拖动图标调整位置 · 点右上角 × 快速删除
+              </span>
+              <button
+                type="button"
+                onClick={() => setEditMode(false)}
+                className="ml-1 shrink-0 rounded-full bg-white/90 px-2.5 py-1 text-[11px] font-medium text-slate-800 transition hover:bg-white active:scale-95"
+              >
+                完成
+              </button>
+            </div>
+          </Portal>
         )}
         <SortableContext items={rootItems} strategy={rectSortingStrategy}>
           <RootGrid
@@ -1025,58 +1028,62 @@ export function IconGrid() {
 
         {/* 拖动根级图标时显示目标分组栏；否则显示常规分组切换条（可在设置中关闭） */}
         {activeNode && activeNode.parentId === null && groups.length > 1 ? (
-          <GroupDropBar
-            groups={groups}
-            sourceGroupId={groupOf(activeNode)}
-            bottomClass={
-              showQuote
-                ? 'bottom-[calc(4.75rem+env(safe-area-inset-bottom))] sm:bottom-20'
-                : 'bottom-[calc(2rem+env(safe-area-inset-bottom))] sm:bottom-8'
-            }
-          />
+          <Portal>
+            <GroupDropBar
+              groups={groups}
+              sourceGroupId={groupOf(activeNode)}
+              bottomClass={
+                showQuote
+                  ? 'bottom-[calc(4.75rem+env(safe-area-inset-bottom))] sm:bottom-20'
+                  : 'bottom-[calc(2rem+env(safe-area-inset-bottom))] sm:bottom-8'
+              }
+            />
+          </Portal>
         ) : showGroupSwitcher && groups.length > 1 && !hasExpandedFolder ? (
-          <div
-            className={`pointer-events-none fixed inset-x-0 z-20 flex justify-center px-3 sm:px-6 ${
-              showSidebar ? 'md:hidden' : ''
-            } ${
-              showQuote
-                ? 'bottom-[calc(4.75rem+env(safe-area-inset-bottom))] sm:bottom-20'
-                : 'bottom-[calc(2rem+env(safe-area-inset-bottom))] sm:bottom-8'
-            }`}
-            aria-label="图标分组"
-          >
+          <Portal>
             <div
-              data-folder-ignore
-              className="pointer-events-auto flex items-center gap-1 rounded-full border border-white/25 bg-slate-950/25 p-1.5 pl-2 pr-3 shadow-[0_10px_28px_-14px_rgba(6,24,48,0.6),inset_0_1px_0_rgba(255,255,255,0.16)] backdrop-blur-xl"
+              className={`pointer-events-none fixed inset-x-0 z-20 flex justify-center px-3 sm:px-6 ${
+                showSidebar ? 'md:hidden' : ''
+              } ${
+                showQuote
+                  ? 'bottom-[calc(4.75rem+env(safe-area-inset-bottom))] sm:bottom-20'
+                  : 'bottom-[calc(2rem+env(safe-area-inset-bottom))] sm:bottom-8'
+              }`}
+              aria-label="图标分组"
             >
-              {groups.map((g) => {
-                const active = g.id === activeGroupKey;
-                return (
-                  <button
-                    key={g.id}
-                    type="button"
-                    title={`${g.name}（双击重命名）`}
-                    aria-label={g.name}
-                    aria-current={active ? 'true' : undefined}
-                    onClick={() => setActiveGroup(g.id)}
-                    onDoubleClick={() => setGroupDialog({ mode: 'rename', group: g })}
-                    className="group flex h-5 items-center justify-center rounded-full px-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
-                  >
-                    <span
-                      className={`block h-1.5 rounded-full transition-all duration-300 ${
-                        active
-                          ? 'w-6 bg-white shadow-[0_1px_6px_rgba(15,40,70,0.5)]'
-                          : 'w-1.5 bg-white/45 group-hover:bg-white/85'
-                      }`}
-                    />
-                  </button>
-                );
-              })}
-              <span className="ml-1.5 text-[11px] font-medium tracking-wide text-white/90 [text-shadow:0_1px_3px_rgba(8,30,55,0.65),0_2px_8px_rgba(8,30,55,0.4)]">
-                {activeGroup?.name}
-              </span>
+              <div
+                data-folder-ignore
+                className="pointer-events-auto flex items-center gap-1 rounded-full border border-white/25 bg-slate-950/25 p-1.5 pl-2 pr-3 shadow-[0_10px_28px_-14px_rgba(6,24,48,0.6),inset_0_1px_0_rgba(255,255,255,0.16)] backdrop-blur-xl"
+              >
+                {groups.map((g) => {
+                  const active = g.id === activeGroupKey;
+                  return (
+                    <button
+                      key={g.id}
+                      type="button"
+                      title={`${g.name}（双击重命名）`}
+                      aria-label={g.name}
+                      aria-current={active ? 'true' : undefined}
+                      onClick={() => setActiveGroup(g.id)}
+                      onDoubleClick={() => setGroupDialog({ mode: 'rename', group: g })}
+                      className="group flex h-5 items-center justify-center rounded-full px-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+                    >
+                      <span
+                        className={`block h-1.5 rounded-full transition-all duration-300 ${
+                          active
+                            ? 'w-6 bg-white shadow-[0_1px_6px_rgba(15,40,70,0.5)]'
+                            : 'w-1.5 bg-white/45 group-hover:bg-white/85'
+                        }`}
+                      />
+                    </button>
+                  );
+                })}
+                <span className="ml-1.5 text-[11px] font-medium tracking-wide text-white/90 [text-shadow:0_1px_3px_rgba(8,30,55,0.65),0_2px_8px_rgba(8,30,55,0.4)]">
+                  {activeGroup?.name}
+                </span>
+              </div>
             </div>
-          </div>
+          </Portal>
         ) : null}
       </div>
 
@@ -1101,35 +1108,39 @@ export function IconGrid() {
         ))}
 
       {/* 拖拽落点占位：灰色磨砂圆角块，尺寸与图标一致（iTab 拖曳效果） */}
-      <div
-        ref={dropHintRef}
-        aria-hidden
-        data-drop-hint=""
-        className="pointer-events-none fixed z-[60] border border-white/30 bg-slate-500/40 shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] backdrop-blur-sm transition-opacity duration-150"
-        style={{
-          width: icons.size,
-          height: icons.size,
-          borderRadius: icons.shape === 'circle' ? icons.size / 2 : icons.radius,
-          left: -9999,
-          top: -9999,
-          opacity: 0,
-        }}
-      />
+      <Portal>
+        <div
+          ref={dropHintRef}
+          aria-hidden
+          data-drop-hint=""
+          className="pointer-events-none fixed z-[60] border border-white/30 bg-slate-500/40 shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] backdrop-blur-sm transition-opacity duration-150"
+          style={{
+            width: icons.size,
+            height: icons.size,
+            borderRadius: icons.shape === 'circle' ? icons.size / 2 : icons.radius,
+            left: -9999,
+            top: -9999,
+            opacity: 0,
+          }}
+        />
+      </Portal>
 
-      <DragOverlay dropAnimation={null}>
-        {activeNode && (
-          // 只浮起图标本身：无玻璃背板、无名称，配合原位置与落点的灰色占位块
-          <div data-drag-ghost="" className="pointer-events-none flex h-full w-full scale-110 items-center justify-center drop-shadow-[0_18px_26px_rgba(4,18,38,0.45)]">
-            <TileContent
-              node={activeNode}
-              childNodes={childrenOf.get(activeNode.id)}
-              onToggleFolder={() => undefined}
-              iconOnly
-              dragging
-            />
-          </div>
-        )}
-      </DragOverlay>
+      <Portal>
+        <DragOverlay dropAnimation={null}>
+          {activeNode && (
+            // 只浮起图标本身：无玻璃背板、无名称，配合原位置与落点的灰色占位块
+            <div data-drag-ghost="" className="pointer-events-none flex h-full w-full scale-110 items-center justify-center drop-shadow-[0_18px_26px_rgba(4,18,38,0.45)]">
+              <TileContent
+                node={activeNode}
+                childNodes={childrenOf.get(activeNode.id)}
+                onToggleFolder={() => undefined}
+                iconOnly
+                dragging
+              />
+            </div>
+          )}
+        </DragOverlay>
+      </Portal>
 
       {menu && menu.node.type === 'widget' ? (
         <WidgetContextMenu

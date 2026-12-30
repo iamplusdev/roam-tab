@@ -3,6 +3,7 @@ import { Search, X } from 'lucide-react';
 import type { Node } from '@roamtab/shared';
 import { useAppStore } from '../store/useAppStore';
 import { BuiltinIcon, type IconBackgroundOverride } from './BuiltinIcon';
+import { Portal } from './Portal';
 
 interface Props {
   /** 被合并的源图标：目标图标在前、源图标在后，合并后弹出命名弹窗 */
@@ -14,7 +15,7 @@ interface Props {
 }
 
 /** 右键「合并为文件夹…」打开的图标选择弹窗（替代拖拽停留自动合并，避免拖拽挪位置时误合并） */
-export function MergeFolderDialog({ source, candidates, onPick, onClose }: Props) {
+function MergeFolderDialogInner({ source, candidates, onPick, onClose }: Props) {
   const icons = useAppStore((s) => s.settings.icons);
   const bgOverride: IconBackgroundOverride | undefined =
     icons.background === 'custom' ? { color: icons.backgroundColor, opacity: icons.backgroundOpacity } : undefined;
@@ -124,5 +125,13 @@ export function MergeFolderDialog({ source, candidates, onPick, onClose }: Props
         </div>
       </div>
     </div>
+  );
+}
+
+export function MergeFolderDialog(props: Props) {
+  return (
+    <Portal>
+      <MergeFolderDialogInner {...props} />
+    </Portal>
   );
 }

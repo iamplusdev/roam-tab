@@ -859,6 +859,20 @@ test.describe('RoamTab 核心链路', () => {
       expect(metrics.gridScroll!.scrollH).toBeGreaterThan(metrics.gridScroll!.clientH);
       expect(metrics.gridScroll!.scrollbarWidth).toBe('none');
       expect(metrics.gridScroll!.overflowY).toBe('auto');
+
+      // 滚动区上下边缘渐隐：初始仅底部有提示，滚轮滚动后顶部出现渐隐，避免图标被硬边削掉
+      await expect(page.locator('[data-grid-scroll]')).toHaveAttribute('data-scroll-fade', /bottom|both/);
+      await page.locator('[data-grid-scroll]').hover();
+      await page.mouse.wheel(0, 160);
+      await expect
+        .poll(async () => page.evaluate(() => document.querySelector<HTMLElement>('[data-grid-scroll]')?.scrollTop ?? 0))
+        .toBeGreaterThan(0);
+      await expect(page.locator('[data-grid-scroll]')).toHaveAttribute('data-scroll-fade', /top|both/);
+      const mask = await page.locator('[data-grid-scroll]').evaluate((el) => {
+        const cs = getComputedStyle(el);
+        return cs.maskImage || (cs as unknown as { webkitMaskImage?: string }).webkitMaskImage || '';
+      });
+      expect(mask).toContain('linear-gradient');
     } finally {
       for (const id of created) await request.delete(`/api/nodes/${id}`);
     }
@@ -986,6 +1000,35 @@ test.describe('RoamTab 核心链路', () => {
       await detail.getByRole('button', { name: /切换城市/ }).click();
       await detail.getByLabel('搜索城市').fill('临');
       await expect(detail.getByRole('button', { name: /河南省/ })).toBeVisible();
+
+      // 搜索框外的定位按钮：获取当前定位并反查中文地名，写回组件配置
+      await page.route('**/api/widgets/reverse-geocode**', (route) =>
+        route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ name: '武汉' }) }),
+      );
+      await page.context().grantPermissions(['geolocation']);
+      await page.context().setGeolocation({ latitude: 30.5928, longitude: 114.3055 });
+      await detail.getByRole('button', { name: '定位当前位置' }).click();
+      await expect(page.getByRole('dialog', { name: /武汉/ })).toBeVisible();
+      await expect
+        .poll(async () => {
+          const nodes = (await (await request.get('/api/nodes')).json()) as Array<{
+            id: string;
+            widgetConfig?: { city?: string; latitude?: number; longitude?: number };
+          }>;
+          return nodes.find((n) => n.id === id)?.widgetConfig;
+        })
+        .toMatchObject({ city: '武汉', latitude: 30.5928, longitude: 114.3055 });
+
+      // 定位权限被拒绝时给出明确提示，不改变已有城市
+      const located = page.getByRole('dialog', { name: /武汉/ });
+      await located.getByRole('button', { name: /切换城市/ }).click();
+      await page.evaluate(() => {
+        navigator.geolocation.getCurrentPosition = ((_ok: PositionCallback, err?: PositionErrorCallback | null) => {
+          err?.({ code: 1, message: 'denied' } as GeolocationPositionError);
+        }) as typeof navigator.geolocation.getCurrentPosition;
+      });
+      await located.getByRole('button', { name: '定位当前位置' }).click();
+      await expect(located.getByRole('alert')).toContainText('定位权限被拒绝');
     } finally {
       await request.delete(`/api/nodes/${id}`);
     }
@@ -1015,6 +1058,19 @@ test.describe('RoamTab 核心链路', () => {
       await expect(detail).toContainText('忌');
       await expect(detail).toContainText('月相');
       await expect(detail).toContainText('物候');
+
+      // 今天标识：蓝色圆底 + 「今天」角标，并可通过「返回今天」从其它月份跳回
+      const today = new Date();
+      const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+      const todayCell = detail.locator(`[data-day-cell="${todayKey}"]`);
+      await expect(todayCell).toHaveAttribute('aria-current', 'date');
+      await expect(todayCell.locator('[data-today-badge]')).toBeVisible();
+      await detail.getByRole('button', { name: String(today.getFullYear()), exact: true }).click();
+      await expect(detail.locator(`[data-day-cell="${todayKey}"]`)).toHaveCount(0);
+      await detail.locator('[data-back-today]').click();
+      await expect(detail.locator(`[data-day-cell="${todayKey}"]`)).toHaveAttribute('aria-current', 'date');
+      await expect(detail.locator(`[data-day-cell="${todayKey}"] [data-today-badge]`)).toBeVisible();
+
       await detail.getByRole('button', { name: '全年放假安排' }).click();
       await expect(detail).toContainText('法定节假日与调休安排');
       await expect(detail).toContainText('休 02-15 ~ 02-23');
