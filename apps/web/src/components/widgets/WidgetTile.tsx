@@ -1,9 +1,7 @@
-import { lazy, Suspense, useContext } from 'react';
+import { lazy, Suspense } from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { X } from 'lucide-react';
 import type { Node, WidgetSize } from '@roamtab/shared';
-import { getWidgetGridSpan } from '../../lib/icon-grid';
-import { WidgetGridContext } from './widget-grid-context';
 
 // 黄历算法库约 200KB（压缩后），只在页面实际放置了对应组件时才加载
 const WeatherWidget = lazy(() => import('./WeatherWidget').then((m) => ({ default: m.WeatherWidget })));
@@ -12,6 +10,8 @@ const CalendarWidget = lazy(() => import('./CalendarWidget').then((m) => ({ defa
 interface Props {
   node: Node;
   isList: boolean;
+  /** 由根级网格规划出的实际占格（组件按最小可读尺寸可能占多格） */
+  span: { cols: number; rows: number };
   editMode: boolean;
   onContextMenu: (node: Node, x: number, y: number) => void;
   onQuickDelete: (node: Node) => void;
@@ -21,6 +21,7 @@ interface Props {
 export function WidgetTile({
   node,
   isList,
+  span,
   editMode,
   onContextMenu,
   onQuickDelete,
@@ -30,9 +31,7 @@ export function WidgetTile({
     id: node.id,
     data: { type: 'node', node },
   });
-  const gridMetrics = useContext(WidgetGridContext);
   const size: WidgetSize = isList ? '1x1' : node.widgetConfig?.size ?? '1x1';
-  const span = getWidgetGridSpan(size, gridMetrics ?? { trackW: null, rowH: 0, colGap: 0, rowGap: 0, maxCols: 16 });
   const label = node.widgetType === 'calendar' ? '日历' : '天气';
 
   return (
@@ -41,12 +40,8 @@ export function WidgetTile({
       data-widget-tile={node.id}
       data-widget-type={node.widgetType}
       data-widget-span={`${span.cols}x${span.rows}`}
-      style={{
-        gridColumn: `span ${span.cols}`,
-        gridRow: `span ${span.rows}`,
-        touchAction: 'manipulation',
-      }}
-      className={`relative min-h-0 min-w-0 select-none ${isDragging ? 'opacity-60' : ''}`}
+      style={{ touchAction: 'manipulation' }}
+      className={`relative h-full w-full min-h-0 min-w-0 select-none ${isDragging ? 'opacity-60' : ''}`}
     >
       <button
         type="button"

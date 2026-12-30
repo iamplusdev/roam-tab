@@ -36,13 +36,12 @@ import { ContextMenu } from './ContextMenu';
 import { GroupDialog } from './GroupDialog';
 import { MergeFolderDialog } from './MergeFolderDialog';
 import { GroupDropBar, GROUP_DROP_PREFIX } from './GroupDropBar';
-import { buildGridSlots, gridSlotAtPoint, gridCellRect } from '../lib/grid-slots';
+import { planRootGrid, gridSlotAtPoint, gridCellRect, type RootGridPlan } from '../lib/grid-slots';
 import { useGridColumns } from '../lib/useGridColumns';
 import { BlankMenu } from './BlankMenu';
-import { getIconGridMetrics, MAX_GRID_COLUMNS } from '../lib/icon-grid';
+import { getIconGridMetrics, getWidgetGridSpan, MAX_GRID_COLUMNS } from '../lib/icon-grid';
 import { WidgetTile } from './widgets/WidgetTile';
 import { WidgetContextMenu } from './widgets/WidgetContextMenu';
-import { WidgetGridContext } from './widgets/widget-grid-context';
 
 // 详情弹窗按需加载（日历详情含黄历算法库，不进入首屏主包）
 const WeatherDetailDialog = lazy(() =>
@@ -148,14 +147,15 @@ function nextGroupName(groups: IconGroup[]): string {
 }
 
 interface RootGridProps {
-  minCellWidth: number;
+  gridRef: React.MutableRefObject<HTMLDivElement | null>;
+  /** 实际渲染列数（与占位规划一致，避免自由布局按列换算时错位） */
+  cols: number;
+  /** 单列轨道宽度（未测量完成或列表布局时为 null，回退等分列） */
+  trackW: number | null;
   colGap: number;
   rowGap: number;
   rowH: number;
   isList: boolean;
-  /** 当前需要渲染的格子数量（含“添加图标”），不足一整行时网格整体居中 */
-  slotCount: number;
-  hasWidgets: boolean;
   outerClassName: string;
   outerStyle?: React.CSSProperties;
   onContextMenu: (e: React.MouseEvent) => void;
@@ -165,37 +165,33 @@ interface RootGridProps {
 /**
  * 根级图标网格容器：既是 CSS Grid 容器，也是 dnd-kit 的落点（grid:root），
  * 拖动到空白格子时由指针坐标换算目标格子序号。
+ * 每个子元素由占位规划显式指定 grid 起点与跨度，不依赖自动流排布，组件跨格不会挤乱其它图标。
  * 必须渲染在 DndContext 内部，才能注册 droppable。
  */
 function RootGrid({
-  minCellWidth,
+  gridRef,
+  cols,
+  trackW,
   colGap,
   rowGap,
   rowH,
   isList,
-  slotCount,
-  hasWidgets,
   outerClassName,
   outerStyle,
   onContextMenu,
   children,
 }: RootGridProps) {
-  const { ref: colsRef, cols: measuredCols, width } = useGridColumns<HTMLDivElement>(minCellWidth, colGap);
-  // 每行最多 16 个图标：超宽屏或缩小图标时也不会继续增加列数
-  const maxCols = isList ? measuredCols : Math.min(MAX_GRID_COLUMNS, measuredCols);
   const { setNodeRef } = useDroppable({ id: ROOT_GRID_ID });
   const setRef = useCallback(
     (el: HTMLDivElement | null) => {
-      colsRef.current = el;
+      gridRef.current = el;
       setNodeRef(el);
     },
-    [colsRef, setNodeRef],
+    [gridRef, setNodeRef],
   );
-  const effectiveCols = isList ? 1 : Math.max(1, Math.min(maxCols, slotCount));
-  // 固定列宽与“满行”时保持一致：图标不足一行时列宽不会被拉大，整组轨道居中排布
-  const trackW = !isList && width > 0 && maxCols > 0 ? (width - (maxCols - 1) * colGap) / maxCols : null;
+  const columns = Math.max(1, cols);
   const columnsTemplate =
-    trackW === null ? `repeat(${effectiveCols}, minmax(0, 1fr))` : `repeat(${effectiveCols}, ${trackW.toFixed(2)}px)`;
+    trackW === null ? `repeat(${columns}, minmax(0, 1fr))` : `repeat(${columns}, ${trackW.toFixed(2)}px)`;
   return (
     <div className={outerClassName} style={outerStyle}>
       <div
@@ -209,21 +205,10 @@ function RootGrid({
           columnGap: colGap,
           rowGap,
           gridAutoRows: `${rowH}px`,
-          gridAutoFlow: hasWidgets ? 'row dense' : undefined,
           minHeight: isList ? undefined : 'max(200px, calc(100dvh - 420px))',
         }}
       >
-        <WidgetGridContext.Provider
-          value={{
-            trackW,
-            rowH,
-            colGap,
-            rowGap,
-            maxCols: isList ? 1 : maxCols,
-          }}
-        >
-          {children}
-        </WidgetGridContext.Provider>
+        {children}
       </div>
     </div>
   );
@@ -266,6 +251,10 @@ export function IconGrid() {
   // 网格布局参数：图标 + 两侧呼吸留白组成单元格，列数由容器宽度与 gapX 自适应（参考 iTab 紧凑排布）
   const { isList, cellMin, rowH, colGap, rowGap } = getIconGridMetrics(icons, layout);
   const gridAreaRef = useRef<HTMLDivElement>(null);
+  /** 根级网格占位方案（拖拽落点占位块据此读取组件跨格尺寸） */
+  const rootPlanRef = useRef<RootGridPlan | null>(null);
+  const dropIconRef = useRef({ size: icons.size, radius: icons.radius });
+  dropIconRef.current = { size: icons.size, radius: icons.shape === 'circle' ? icons.size / 2 : icons.radius };
   const wheelAccumRef = useRef(0);
   const lastSwitchRef = useRef(0);
 
@@ -304,11 +293,25 @@ export function IconGrid() {
       return;
     }
     const slot = gridSlotAtPoint(el, p.x, p.y);
-    const cell = slot === null ? null : gridCellRect(el, slot);
+    const activePlacement =
+      overId === ROOT_GRID_ID
+        ? rootPlanRef.current?.placements.find((it) => it.id === String(event.active.id))
+        : undefined;
+    const span =
+      activePlacement && (activePlacement.cols > 1 || activePlacement.rows > 1)
+        ? { cols: activePlacement.cols, rows: activePlacement.rows }
+        : undefined;
+    const cell = slot === null ? null : gridCellRect(el, slot, span);
     if (!cell) {
       hint.style.opacity = '0';
       return;
     }
+    // 组件拖动时占位块按组件实际跨格显示，普通图标保持图标大小
+    const hintSize = span ? cell.width : dropIconRef.current.size;
+    const hintHeight = span ? cell.height : dropIconRef.current.size;
+    hint.style.width = `${hintSize}px`;
+    hint.style.height = `${hintHeight}px`;
+    hint.style.borderRadius = span ? '18px' : `${dropIconRef.current.radius}px`;
     hint.style.left = `${cell.left + cell.width / 2 - hint.offsetWidth / 2}px`;
     hint.style.top = `${cell.top}px`;
     hint.style.opacity = '1';
@@ -376,8 +379,37 @@ export function IconGrid() {
     () => nodes.filter((n) => n.parentId === null && groupOf(n) === activeGroupKey).sort(byOrder),
     [nodes, groupOf, activeGroupKey],
   );
-  // 网格占位：按 orderIndex 排布，空位保留为空格子，不自动往前补位
-  const rootSlots = useMemo(() => buildGridSlots(roots), [roots]);
+  // 根级网格测量：列数、固定列宽与每个节点（含组件）的实际占格
+  const { ref: rootGridRef, cols: measuredCols, width: gridWidth } = useGridColumns<HTMLDivElement>(
+    isList ? 1 : cellMin,
+    colGap,
+  );
+  const maxCols = isList ? 1 : Math.min(MAX_GRID_COLUMNS, measuredCols);
+  // 固定列宽与“满行”时保持一致：图标不足一整行时列宽不会被拉大，整组轨道居中排布
+  const trackW = !isList && gridWidth > 0 && maxCols > 0 ? (gridWidth - (maxCols - 1) * colGap) / maxCols : null;
+  // 占位规划：orderIndex 作逻辑槽位（空位保留），组件按最小可读尺寸占多格时其余图标顺序避让
+  const rootPlan = useMemo(
+    () =>
+      planRootGrid(
+        roots.map((node) => {
+          if (node.type === 'widget' && !isList) {
+            const span = getWidgetGridSpan(node.widgetConfig?.size ?? '1x1', {
+              trackW,
+              rowH,
+              colGap,
+              rowGap,
+              maxCols,
+            });
+            return { id: node.id, orderIndex: node.orderIndex, cols: span.cols, rows: span.rows };
+          }
+          return { id: node.id, orderIndex: node.orderIndex, cols: 1, rows: 1 };
+        }),
+        maxCols,
+      ),
+    [roots, isList, trackW, rowH, colGap, rowGap, maxCols],
+  );
+  rootPlanRef.current = rootPlan;
+  const nodeById = useMemo(() => new Map(roots.map((n) => [n.id, n])), [roots]);
   // 右键「合并为文件夹」的可选目标：同分组其它根级链接
   const mergeCandidates = merging ? roots.filter((n) => n.type === 'link' && n.id !== merging.id) : [];
 
@@ -573,6 +605,9 @@ export function IconGrid() {
         targetParent = overNode.parentId;
       }
     }
+
+    // 组件只支持放在根级网格：拖到文件夹上不移动，避免进入无法渲染的面板
+    if (activeNode.type === 'widget' && targetParent !== null) return;
 
     if (targetParent !== null) {
       const parent = nodes.find((n) => n.id === targetParent);
@@ -882,13 +917,13 @@ export function IconGrid() {
         )}
         <SortableContext items={rootItems} strategy={rectSortingStrategy}>
           <RootGrid
-            minCellWidth={isList ? 1 : cellMin}
+            gridRef={rootGridRef}
+            cols={rootPlan.cols}
+            trackW={trackW}
             colGap={colGap}
             rowGap={rowGap}
             rowH={rowH}
             isList={isList}
-            slotCount={rootSlots.length + 1}
-            hasWidgets={roots.some((n) => n.type === 'widget')}
             outerClassName={isList ? 'mx-auto w-full max-w-[620px] px-2 sm:px-6' : 'mx-auto w-full px-2 sm:px-6'}
             outerStyle={
               isList
@@ -903,43 +938,56 @@ export function IconGrid() {
               setBlankMenu({ x: e.clientX, y: e.clientY, scope: 'root' });
             }}
           >
-            {rootSlots.map((node, slot) =>
-              node ? (
-                node.type === 'widget' ? (
-                  <WidgetTile
-                    key={node.id}
-                    node={node}
-                    isList={isList}
-                    editMode={editMode}
-                    onContextMenu={(n, x, y) => setMenu({ node: n, x, y })}
-                    onQuickDelete={quickDelete}
-                    onOpenDetail={openWidgetDetail}
-                  />
-                ) : (
-                  <SortableTile
-                    key={node.id}
-                    node={node}
-                    fill
-                    childNodes={childrenOf.get(node.id)}
-                    dropState={dropStateFor(node)}
-                    onOpen={openNode}
-                    onToggleFolder={toggleFolderSolo}
-                    onContextMenu={(n, x, y) => setMenu({ node: n, x, y })}
-                    editMode={editMode}
-                    onQuickDelete={quickDelete}
-                  />
-                )
-              ) : (
-                <div key={`gap-${slot}`} aria-hidden data-grid-gap={slot} className="pointer-events-none" />
-              ),
-            )}
+            {rootPlan.placements.map((placement) => {
+              const node = nodeById.get(placement.id);
+              if (!node) return null;
+              return (
+                <div
+                  key={node.id}
+                  data-grid-item={node.id}
+                  style={{
+                    gridColumn: `${placement.col + 1} / span ${placement.cols}`,
+                    gridRow: `${placement.row + 1} / span ${placement.rows}`,
+                  }}
+                  className="min-h-0 min-w-0"
+                >
+                  {node.type === 'widget' ? (
+                    <WidgetTile
+                      node={node}
+                      isList={isList}
+                      span={{ cols: placement.cols, rows: placement.rows }}
+                      editMode={editMode}
+                      onContextMenu={(n, x, y) => setMenu({ node: n, x, y })}
+                      onQuickDelete={quickDelete}
+                      onOpenDetail={openWidgetDetail}
+                    />
+                  ) : (
+                    <SortableTile
+                      node={node}
+                      fill
+                      childNodes={childrenOf.get(node.id)}
+                      dropState={dropStateFor(node)}
+                      onOpen={openNode}
+                      onToggleFolder={toggleFolderSolo}
+                      onContextMenu={(n, x, y) => setMenu({ node: n, x, y })}
+                      editMode={editMode}
+                      onQuickDelete={quickDelete}
+                    />
+                  )}
+                </div>
+              );
+            })}
 
             <button
               type="button"
               data-add-tile
               onClick={() => setPickerOpen(true)}
               title="添加图标"
-              className={`group flex h-full w-full transition focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70 ${
+              style={{
+                gridColumn: `${rootPlan.addTile.col + 1}`,
+                gridRow: `${rootPlan.addTile.row + 1}`,
+              }}
+              className={`group flex h-full w-full min-h-0 min-w-0 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70 ${
                 isList
                   ? 'items-center justify-start gap-3 rounded-2xl border border-dashed border-white/25 px-3 hover:border-white/40 hover:bg-white/[0.10]'
                   : 'flex-col items-center justify-center gap-0 rounded-2xl p-0 hover:bg-white/[0.08]'

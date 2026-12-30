@@ -1023,4 +1023,179 @@ test.describe('RoamTab 核心链路', () => {
       await request.delete(`/api/nodes/${id}`);
     }
   });
+
+  test('自由布局：4×2 组件按显式占位排布，不挤乱图标与空位，拖拽落点准确', async ({ page, request }) => {
+    type NodeRow = { id: string; type: string; orderIndex: number; parentId: string | null };
+    type GroupRow = { id: string; name: string };
+    const listNodes = async () => (await (await request.get('/api/nodes')).json()) as NodeRow[];
+    const created: string[] = [];
+    // 使用独立分组隔离测试数据，避免受其它用例残留节点影响
+    const testGroupId = 'e2e-free-layout';
+    const settingsBefore = (await (await request.get('/api/settings')).json()) as { groups?: GroupRow[] };
+    const originalGroups = settingsBefore.groups ?? [{ id: 'default', name: '主页' }];
+    await request.put('/api/settings', {
+      data: {
+        freeLayout: true,
+        groups: [...originalGroups, { id: testGroupId, name: '自由布局测试' }],
+        icons: { size: 64, gapX: 8, gapY: 8, maxWidth: 1400, maxWidthUnit: 'px' },
+      },
+    });
+    await page.addInitScript((gid) => {
+      window.localStorage.setItem('roamtab:active-group', gid);
+    }, testGroupId);
+    await page.route('**/api/widgets/weather**', (route) =>
+      route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }),
+    );
+    try {
+      // 先放 20 个图标（槽位 0~19），删除槽位 2 留出空位
+      const links: NodeRow[] = [];
+      for (let i = 0; i < 20; i++) {
+        const res = await request.post('/api/nodes', {
+          data: { name: `自由${i}`, type: 'link', url: `https://free-${i}.example.com`, groupId: testGroupId },
+        });
+        const node = (await res.json()) as NodeRow;
+        links.push(node);
+        created.push(node.id);
+      }
+      await request.delete(`/api/nodes/${links[2]!.id}`);
+      // 4×2 组件接在槽位 20（第二行第 5 列），再追加 4 个图标验证避让
+      const wres = await request.post('/api/nodes', {
+        data: {
+          name: '天气',
+          type: 'widget',
+          widgetType: 'weather',
+          widgetConfig: { size: '4x2', city: '北京', latitude: 39.9, longitude: 116.4 },
+          groupId: testGroupId,
+        },
+      });
+      const widget = (await wres.json()) as NodeRow;
+      created.push(widget.id);
+      expect(widget.orderIndex).toBe(20);
+      const tails: NodeRow[] = [];
+      for (let i = 0; i < 4; i++) {
+        const res = await request.post('/api/nodes', {
+          data: {
+            name: `尾部${i}`,
+            type: 'link',
+            url: `https://tail-${i}.example.com`,
+            groupId: testGroupId,
+          },
+        });
+        const node = (await res.json()) as NodeRow;
+        tails.push(node);
+        created.push(node.id);
+      }
+
+      await page.setViewportSize({ width: 1600, height: 900 });
+      await page.goto('/');
+      const gridItem = (id: string) => page.locator(`[data-grid-item="${id}"]`);
+      await expect(gridItem(widget.id)).toBeVisible();
+      // 1600 宽视口 + 1400 最大宽度 + 64px 图标下固定 14 列，便于断言具体落位
+      await expect
+        .poll(async () =>
+          page.evaluate(() => {
+            const el = document.querySelector<HTMLElement>('[data-grid="root"]');
+            return el ? getComputedStyle(el).gridTemplateColumns.split(' ').filter(Boolean).length : 0;
+          }),
+        )
+        .toBe(14);
+      // 组件保持 4×2，占槽位 20（第二行第 7~10 列）
+      await expect(page.locator(`[data-widget-tile="${widget.id}"]`)).toHaveAttribute('data-widget-span', '4x2');
+      await expect(gridItem(widget.id)).toHaveCSS('grid-column-start', '7');
+      await expect(gridItem(widget.id)).toHaveCSS('grid-row-start', '2');
+      // 第一行图标不受影响，槽位 2 的空位保留（槽位 3 的图标仍在第一行第 4 列）
+      await expect(gridItem(links[0]!.id)).toHaveCSS('grid-column-start', '1');
+      await expect(gridItem(links[0]!.id)).toHaveCSS('grid-row-start', '1');
+      await expect(gridItem(links[3]!.id)).toHaveCSS('grid-column-start', '4');
+      await expect(gridItem(links[3]!.id)).toHaveCSS('grid-row-start', '1');
+      // 被组件覆盖的槽位 21~24 顺延到组件右侧（第二行第 11~14 列）
+      for (let i = 0; i < tails.length; i++) {
+        await expect(gridItem(tails[i]!.id)).toHaveCSS('grid-column-start', String(11 + i));
+        await expect(gridItem(tails[i]!.id)).toHaveCSS('grid-row-start', '2');
+      }
+      // 图标/组件之间零重叠
+      const overlaps = await page.evaluate(() => {
+        const rects = [...document.querySelectorAll('[data-grid-item]')].map((el) => el.getBoundingClientRect());
+        let count = 0;
+        for (let i = 0; i < rects.length; i++) {
+          for (let j = i + 1; j < rects.length; j++) {
+            const a = rects[i]!;
+            const b = rects[j]!;
+            if (a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1) count++;
+          }
+        }
+        return count;
+      });
+      expect(overlaps).toBe(0);
+
+      // 删除槽位 22 的尾部图标，其余图标重新避让且仍零重叠
+      await request.delete(`/api/nodes/${tails[1]!.id}`);
+      await expect(gridItem(tails[1]!.id)).toHaveCount(0);
+      await expect(gridItem(tails[0]!.id)).toHaveCSS('grid-column-start', '11');
+      await expect(gridItem(tails[2]!.id)).toHaveCSS('grid-column-start', '12');
+      await expect(gridItem(tails[3]!.id)).toHaveCSS('grid-column-start', '13');
+
+      // 把 4×2 组件拖到第三行第一列的空白格：落点准确且仍无重叠
+      const box = await page.locator(`[data-tile="${widget.id}"]`).boundingBox();
+      expect(box).toBeTruthy();
+      const target = await page.evaluate(() => {
+        const el = document.querySelector<HTMLElement>('[data-grid="root"]')!;
+        const cs = getComputedStyle(el);
+        const tracks = cs.gridTemplateColumns.split(' ').map((v) => parseFloat(v));
+        const colW = tracks[0]!;
+        const colGap = parseFloat(cs.columnGap) || 0;
+        const rowH = parseFloat(cs.gridAutoRows);
+        const rowGap = parseFloat(cs.rowGap) || 0;
+        const r = el.getBoundingClientRect();
+        const totalW = tracks.length * colW + (tracks.length - 1) * colGap;
+        const offsetX = Math.max(0, (r.width - totalW) / 2);
+        const col = 0;
+        const row = 2;
+        return {
+          x: r.left + offsetX + col * (colW + colGap) + colW / 2,
+          y: r.top + row * (rowH + rowGap) + rowH / 2,
+        };
+      });
+      const from = { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 };
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(from.x + 12, from.y, { steps: 3 });
+      await page.mouse.move(target.x, target.y, { steps: 10 });
+      await page.waitForTimeout(120);
+      await page.mouse.up();
+      await expect
+        .poll(async () => (await listNodes()).find((n) => n.id === widget.id)?.orderIndex)
+        .toBe(28);
+      await expect(gridItem(widget.id)).toHaveCSS('grid-column-start', '1');
+      await expect(gridItem(widget.id)).toHaveCSS('grid-row-start', '3');
+      // 组件移走后，尾部图标回到各自槽位（21→第 8 列、22 空位保留、23→第 10 列、24→第 11 列）
+      await expect(gridItem(tails[0]!.id)).toHaveCSS('grid-column-start', '8');
+      await expect(gridItem(tails[2]!.id)).toHaveCSS('grid-column-start', '10');
+      await expect(gridItem(tails[3]!.id)).toHaveCSS('grid-column-start', '11');
+      await expect(gridItem(tails[0]!.id)).toHaveCSS('grid-row-start', '2');
+      // 拖拽后仍然零重叠
+      const overlapsAfter = await page.evaluate(() => {
+        const rects = [...document.querySelectorAll('[data-grid-item]')].map((el) => el.getBoundingClientRect());
+        let count = 0;
+        for (let i = 0; i < rects.length; i++) {
+          for (let j = i + 1; j < rects.length; j++) {
+            const a = rects[i]!;
+            const b = rects[j]!;
+            if (a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1) count++;
+          }
+        }
+        return count;
+      });
+      expect(overlapsAfter).toBe(0);
+    } finally {
+      for (const id of created) await request.delete(`/api/nodes/${id}`);
+      await request.put('/api/settings', {
+        data: {
+          freeLayout: true,
+          groups: originalGroups,
+          icons: { size: 46, gapX: 8, gapY: 8, maxWidth: 1100, maxWidthUnit: 'px' },
+        },
+      });
+    }
+  });
 });
