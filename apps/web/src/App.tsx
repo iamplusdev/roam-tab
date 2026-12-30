@@ -221,11 +221,11 @@ export default function App() {
         )}
 
         {!settings.minimal && (
-          /* 图标盒子：固定高度占满剩余视口（高度只随搜索栏/时钟等上方区域变化，与图标数量无关），
-             图标超出时在盒子内部普通滚动，不做渐隐/毛玻璃等滚动效果 */
+          /* 图标盒子：固定高度占满剩余视口（只随搜索栏/时钟等上方区域变化，与图标数量无关），
+             不滚动、不做渐隐/毛玻璃等滚动效果；滚轮只用于切换分组 */
           <div
             data-grid-scroll=""
-            className="hide-scrollbar mt-6 min-h-0 w-full flex-1 overflow-y-auto overscroll-contain pb-5 pt-3 sm:mt-10"
+            className="mt-6 min-h-0 w-full flex-1 overflow-hidden pb-5 pt-3 sm:mt-10"
           >
             {loading && nodes.length === 0 ? (
               <div className="flex items-center justify-center gap-2 py-12 text-sm text-white/70">

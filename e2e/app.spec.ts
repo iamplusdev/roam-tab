@@ -820,12 +820,27 @@ test.describe('RoamTab 核心链路', () => {
     }
   });
 
-  test('整页不出现滚动条：视口固定，图标过多时仅在网格区域内部滚动', async ({ page, request }) => {
+  test('整页不出现滚动条：图标盒子固定高度不滚动，滚轮仅切换分组', async ({ page, request }) => {
+    type GroupRow = { id: string; name: string };
     const created: string[] = [];
+    const testGroupId = 'e2e-scroll-box';
+    const settingsBefore = (await (await request.get('/api/settings')).json()) as { groups?: GroupRow[] };
+    const originalGroups = settingsBefore.groups ?? [{ id: 'default', name: '主页' }];
+    await request.put('/api/settings', {
+      data: { groups: [...originalGroups, { id: testGroupId, name: '不滚动测试' }] },
+    });
+    await page.addInitScript((gid) => {
+      window.localStorage.setItem('roamtab:active-group', gid);
+    }, testGroupId);
     try {
       for (let i = 0; i < 40; i++) {
         const res = await request.post('/api/nodes', {
-          data: { name: `滚动测试${i}`, type: 'link', url: `https://scroll-${i}.example.com` },
+          data: {
+            name: `滚动测试${i}`,
+            type: 'link',
+            url: `https://scroll-${i}.example.com`,
+            groupId: testGroupId,
+          },
         });
         created.push(((await res.json()) as { id: string }).id);
       }
@@ -839,14 +854,14 @@ test.describe('RoamTab 核心链路', () => {
         bodyClientH: document.body.clientHeight,
         htmlOverflow: getComputedStyle(document.documentElement).overflow,
         rootPosition: getComputedStyle(document.getElementById('root')!).position,
-        gridScroll: (() => {
+        gridBox: (() => {
           const el = document.querySelector('[data-grid-scroll]');
           return el
             ? {
                 scrollH: el.scrollHeight,
                 clientH: el.clientHeight,
                 overflowY: getComputedStyle(el).overflowY,
-                scrollbarWidth: getComputedStyle(el).scrollbarWidth,
+                scrollTop: el.scrollTop,
               }
             : null;
         })(),
@@ -855,12 +870,13 @@ test.describe('RoamTab 核心链路', () => {
       expect(metrics.rootPosition).toBe('fixed');
       expect(metrics.docScrollH).toBeLessThanOrEqual(metrics.docClientH);
       expect(metrics.bodyScrollH).toBeLessThanOrEqual(metrics.bodyClientH);
-      expect(metrics.gridScroll).not.toBeNull();
-      expect(metrics.gridScroll!.scrollH).toBeGreaterThan(metrics.gridScroll!.clientH);
-      expect(metrics.gridScroll!.scrollbarWidth).toBe('none');
-      expect(metrics.gridScroll!.overflowY).toBe('auto');
+      expect(metrics.gridBox).not.toBeNull();
+      // 图标盒子固定高度：图标超出时只裁切，不出现任何滚动
+      expect(metrics.gridBox!.scrollH).toBeGreaterThan(metrics.gridBox!.clientH);
+      expect(metrics.gridBox!.overflowY).toBe('hidden');
+      expect(metrics.gridBox!.scrollTop).toBe(0);
 
-      // 图标盒子固定高度、无滚动渐隐等效果：普通内部滚动，不出现毛玻璃/蒙版覆盖层
+      // 无滚动渐隐覆盖层
       await expect(page.locator('[data-scroll-fade-top]')).toHaveCount(0);
       await expect(page.locator('[data-scroll-fade-bottom]')).toHaveCount(0);
       const heightBefore = await page.evaluate(
@@ -868,21 +884,27 @@ test.describe('RoamTab 核心链路', () => {
       );
       await page.locator('[data-grid-scroll]').hover();
       await page.mouse.wheel(0, 160);
+      // 滚轮不再滚动图标盒子，而是切换到下一个分组
       await expect
-        .poll(async () => page.evaluate(() => document.querySelector<HTMLElement>('[data-grid-scroll]')?.scrollTop ?? 0))
-        .toBeGreaterThan(0);
+        .poll(async () =>
+          page.evaluate(() => window.localStorage.getItem('roamtab:active-group')),
+        )
+        .not.toBe(testGroupId);
       const after = await page.evaluate(() => {
         const el = document.querySelector<HTMLElement>('[data-grid-scroll]')!;
         const cs = getComputedStyle(el);
         return {
           clientHeight: el.clientHeight,
+          scrollTop: el.scrollTop,
           mask: cs.maskImage || (cs as unknown as { webkitMaskImage?: string }).webkitMaskImage || 'none',
         };
       });
       expect(after.clientHeight).toBe(heightBefore);
+      expect(after.scrollTop).toBe(0);
       expect(after.mask).toBe('none');
     } finally {
       for (const id of created) await request.delete(`/api/nodes/${id}`);
+      await request.put('/api/settings', { data: { groups: originalGroups } });
     }
   });
 

@@ -258,7 +258,8 @@ export function IconGrid() {
   const dropIconRef = useRef({ size: icons.size, radius: icons.radius });
   dropIconRef.current = { size: icons.size, radius: icons.shape === 'circle' ? icons.size / 2 : icons.radius };
   const wheelAccumRef = useRef(0);
-  const lastSwitchRef = useRef(0);
+  // 用 -Infinity 而非 0：performance.now() 从导航开始计时，页面打开后 420ms 内的第一次滚轮会被误判为连发
+  const lastSwitchRef = useRef(Number.NEGATIVE_INFINITY);
 
   // 拖拽悬停状态：用于高亮当前指针所在的目标图标（链接=移动位置，文件夹=移入）
   const [hoverOverId, setHoverOverId] = useState<string | null>(null);
@@ -430,13 +431,7 @@ export function IconGrid() {
         return;
       }
       if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
-      // 整页不滚动，图标较多时由网格区域内部滚动；未到边界时保留原生滚动，到边界才切换分组
-      const scrollArea = target?.closest<HTMLElement>('[data-grid-scroll]');
-      if (scrollArea) {
-        const canScrollDown = scrollArea.scrollTop + scrollArea.clientHeight < scrollArea.scrollHeight - 1;
-        const canScrollUp = scrollArea.scrollTop > 1;
-        if ((e.deltaY > 0 && canScrollDown) || (e.deltaY < 0 && canScrollUp)) return;
-      }
+      // 图标盒子固定高度且不滚动，滚轮仅用于切换分组
       e.preventDefault();
       const now = performance.now();
       if (now - lastSwitchRef.current < 420) {
