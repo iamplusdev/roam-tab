@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { FolderPlus, Settings, UserRound, X } from 'lucide-react';
 import { Backdrop } from './components/Backdrop';
 import { Clock } from './components/Clock';
@@ -61,29 +61,6 @@ export default function App() {
   const sidebarLeft = settings.sidebar.position === 'left';
   // 侧边栏只占桌面/平板横向空间的留白，移动端隐藏侧栏并使用右上角快捷入口
   const sidePad = showSidebar ? (sidebarLeft ? 'md:pl-20' : 'md:pr-20') : '';
-  // 网格滚动区：滚轮滚动时在上下边缘做渐隐遮罩，避免图标被硬边裁掉一部分
-  const gridScrollRef = useRef<HTMLDivElement>(null);
-  const [scrollFade, setScrollFade] = useState({ top: false, bottom: false });
-  const updateScrollFade = useCallback(() => {
-    const el = gridScrollRef.current;
-    if (!el) return;
-    const top = el.scrollTop > 1;
-    const bottom = el.scrollTop + el.clientHeight < el.scrollHeight - 1;
-    setScrollFade((prev) => (prev.top === top && prev.bottom === bottom ? prev : { top, bottom }));
-  }, []);
-  useEffect(() => {
-    updateScrollFade();
-    const el = gridScrollRef.current;
-    if (!el) return;
-    const ro = new ResizeObserver(updateScrollFade);
-    ro.observe(el);
-    Array.from(el.children).forEach((child) => ro.observe(child));
-    window.addEventListener('resize', updateScrollFade);
-    return () => {
-      ro.disconnect();
-      window.removeEventListener('resize', updateScrollFade);
-    };
-  }, [updateScrollFade, nodes, loading, settings.minimal]);
   useEffect(() => {
     void load();
     void refreshSync();
@@ -244,60 +221,25 @@ export default function App() {
         )}
 
         {!settings.minimal && (
-          <div className="relative mt-6 flex min-h-0 w-full flex-1 flex-col sm:mt-10">
-            <div
-              ref={gridScrollRef}
-              data-grid-scroll=""
-              data-scroll-fade={
-                scrollFade.top && scrollFade.bottom
-                  ? 'both'
-                  : scrollFade.top
-                    ? 'top'
-                    : scrollFade.bottom
-                      ? 'bottom'
-                      : 'none'
-              }
-              onScroll={updateScrollFade}
-              className="hide-scrollbar min-h-0 w-full flex-1 overflow-y-auto overscroll-contain pb-5 pt-3"
-            >
-              {loading && nodes.length === 0 ? (
-                <div className="flex items-center justify-center gap-2 py-12 text-sm text-white/70">
-                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/25 border-t-white" />
-                  加载中…
-                </div>
-              ) : (
-                <>
-                  {nodes.length === 0 && (
-                    <div className="mb-5 text-center text-sm text-white/70">还没有图标，点击「添加图标」开始</div>
-                  )}
-                  <IconGrid />
-                </>
-              )}
-            </div>
-            {/* 上下边缘渐隐：只对覆盖层自身做毛玻璃 + 蒙版，不给滚动内容加 mask，
-                避免整棵子树被合成为透明图层、文字失去亚像素抗锯齿而发虚 */}
-            <div
-              aria-hidden
-              data-scroll-fade-top=""
-              className={`pointer-events-none absolute inset-x-0 top-0 z-10 h-7 backdrop-blur-[6px] transition-opacity duration-200 ${
-                scrollFade.top ? 'opacity-100' : 'opacity-0'
-              }`}
-              style={{
-                maskImage: 'linear-gradient(to bottom, #000 0%, rgba(0,0,0,0.6) 45%, transparent 100%)',
-                WebkitMaskImage: 'linear-gradient(to bottom, #000 0%, rgba(0,0,0,0.6) 45%, transparent 100%)',
-              }}
-            />
-            <div
-              aria-hidden
-              data-scroll-fade-bottom=""
-              className={`pointer-events-none absolute inset-x-0 bottom-0 z-10 h-7 backdrop-blur-[6px] transition-opacity duration-200 ${
-                scrollFade.bottom ? 'opacity-100' : 'opacity-0'
-              }`}
-              style={{
-                maskImage: 'linear-gradient(to top, #000 0%, rgba(0,0,0,0.6) 45%, transparent 100%)',
-                WebkitMaskImage: 'linear-gradient(to top, #000 0%, rgba(0,0,0,0.6) 45%, transparent 100%)',
-              }}
-            />
+          /* 图标盒子：固定高度占满剩余视口（高度只随搜索栏/时钟等上方区域变化，与图标数量无关），
+             图标超出时在盒子内部普通滚动，不做渐隐/毛玻璃等滚动效果 */
+          <div
+            data-grid-scroll=""
+            className="hide-scrollbar mt-6 min-h-0 w-full flex-1 overflow-y-auto overscroll-contain pb-5 pt-3 sm:mt-10"
+          >
+            {loading && nodes.length === 0 ? (
+              <div className="flex items-center justify-center gap-2 py-12 text-sm text-white/70">
+                <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/25 border-t-white" />
+                加载中…
+              </div>
+            ) : (
+              <>
+                {nodes.length === 0 && (
+                  <div className="mb-5 text-center text-sm text-white/70">还没有图标，点击「添加图标」开始</div>
+                )}
+                <IconGrid />
+              </>
+            )}
           </div>
         )}
 

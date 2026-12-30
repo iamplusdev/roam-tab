@@ -860,37 +860,27 @@ test.describe('RoamTab 核心链路', () => {
       expect(metrics.gridScroll!.scrollbarWidth).toBe('none');
       expect(metrics.gridScroll!.overflowY).toBe('auto');
 
-      // 滚动区上下边缘渐隐：初始仅底部有提示，滚轮滚动后顶部出现渐隐，避免图标被硬边削掉
-      await expect(page.locator('[data-grid-scroll]')).toHaveAttribute('data-scroll-fade', /bottom|both/);
-      await expect(page.locator('[data-scroll-fade-bottom]')).toHaveCSS('opacity', '1');
+      // 图标盒子固定高度、无滚动渐隐等效果：普通内部滚动，不出现毛玻璃/蒙版覆盖层
+      await expect(page.locator('[data-scroll-fade-top]')).toHaveCount(0);
+      await expect(page.locator('[data-scroll-fade-bottom]')).toHaveCount(0);
+      const heightBefore = await page.evaluate(
+        () => document.querySelector<HTMLElement>('[data-grid-scroll]')?.clientHeight ?? 0,
+      );
       await page.locator('[data-grid-scroll]').hover();
       await page.mouse.wheel(0, 160);
       await expect
         .poll(async () => page.evaluate(() => document.querySelector<HTMLElement>('[data-grid-scroll]')?.scrollTop ?? 0))
         .toBeGreaterThan(0);
-      await expect(page.locator('[data-grid-scroll]')).toHaveAttribute('data-scroll-fade', /top|both/);
-      // 渐隐只作用于上下覆盖层（毛玻璃 + 蒙版），滚动内容本身不加 mask，
-      // 否则整棵子树会被合成为透明图层、文字失去系统次像素抗锯齿而发虚
-      const fade = await page.evaluate(() => {
-        const scrollEl = document.querySelector<HTMLElement>('[data-grid-scroll]')!;
-        const top = document.querySelector<HTMLElement>('[data-scroll-fade-top]')!;
-        const bottom = document.querySelector<HTMLElement>('[data-scroll-fade-bottom]')!;
-        const cs = getComputedStyle(scrollEl);
-        const topCs = getComputedStyle(top);
-        const bottomCs = getComputedStyle(bottom);
-        const maskOf = (style: CSSStyleDeclaration) =>
-          style.maskImage || (style as unknown as { webkitMaskImage?: string }).webkitMaskImage || '';
+      const after = await page.evaluate(() => {
+        const el = document.querySelector<HTMLElement>('[data-grid-scroll]')!;
+        const cs = getComputedStyle(el);
         return {
-          scrollMask: maskOf(cs),
-          topMask: maskOf(topCs),
-          bottomBlur: bottomCs.backdropFilter,
+          clientHeight: el.clientHeight,
+          mask: cs.maskImage || (cs as unknown as { webkitMaskImage?: string }).webkitMaskImage || 'none',
         };
       });
-      expect(fade.scrollMask).toBe('none');
-      expect(fade.topMask).toContain('linear-gradient');
-      expect(fade.bottomBlur).toContain('blur');
-      // 渐隐有 200ms 过渡，用可重试断言等待顶部覆盖层完全显现
-      await expect(page.locator('[data-scroll-fade-top]')).toHaveCSS('opacity', '1');
+      expect(after.clientHeight).toBe(heightBefore);
+      expect(after.mask).toBe('none');
     } finally {
       for (const id of created) await request.delete(`/api/nodes/${id}`);
     }

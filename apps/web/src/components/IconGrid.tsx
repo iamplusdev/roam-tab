@@ -206,7 +206,8 @@ function RootGrid({
           columnGap: colGap,
           rowGap,
           gridAutoRows: `${rowH}px`,
-          minHeight: isList ? undefined : 'max(200px, calc(100dvh - 420px))',
+          // 至少铺满固定高度的图标盒子，但不再按视口写死最小高度，图标少时不会出现无意义滚动
+          minHeight: isList ? undefined : '100%',
         }}
       >
         {children}
