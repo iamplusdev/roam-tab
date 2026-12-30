@@ -1,7 +1,9 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useContext } from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { X } from 'lucide-react';
-import { WIDGET_SIZE_SPAN, type Node, type WidgetSize } from '@roamtab/shared';
+import type { Node, WidgetSize } from '@roamtab/shared';
+import { getWidgetGridSpan } from '../../lib/icon-grid';
+import { WidgetGridContext } from './widget-grid-context';
 
 // 黄历算法库约 200KB（压缩后），只在页面实际放置了对应组件时才加载
 const WeatherWidget = lazy(() => import('./WeatherWidget').then((m) => ({ default: m.WeatherWidget })));
@@ -28,9 +30,9 @@ export function WidgetTile({
     id: node.id,
     data: { type: 'node', node },
   });
+  const gridMetrics = useContext(WidgetGridContext);
   const size: WidgetSize = isList ? '1x1' : node.widgetConfig?.size ?? '1x1';
-  const span = WIDGET_SIZE_SPAN[size];
-  const cols = Math.min(16, span.cols);
+  const span = getWidgetGridSpan(size, gridMetrics ?? { trackW: null, rowH: 0, colGap: 0, rowGap: 0, maxCols: 16 });
   const label = node.widgetType === 'calendar' ? '日历' : '天气';
 
   return (
@@ -38,8 +40,9 @@ export function WidgetTile({
       ref={setNodeRef}
       data-widget-tile={node.id}
       data-widget-type={node.widgetType}
+      data-widget-span={`${span.cols}x${span.rows}`}
       style={{
-        gridColumn: `span ${cols}`,
+        gridColumn: `span ${span.cols}`,
         gridRow: `span ${span.rows}`,
         touchAction: 'manipulation',
       }}
@@ -50,6 +53,7 @@ export function WidgetTile({
         {...attributes}
         {...listeners}
         data-tile={node.id}
+        aria-label={`${label}组件`}
         title={`${label}组件（拖动可移动，右键可调整尺寸或查看详情）`}
         onClick={() => {
           if (!editMode) onOpenDetail(node);
@@ -73,12 +77,6 @@ export function WidgetTile({
             <WeatherWidget node={node} size={size} />
           )}
         </Suspense>
-        <span
-          style={{ textShadow: '0 1px 3px rgba(8,30,55,0.55), 0 2px 8px rgba(8,30,55,0.3)' }}
-          className="pointer-events-none absolute -bottom-[17px] left-1/2 -translate-x-1/2 whitespace-nowrap text-[11px] font-medium text-white/90"
-        >
-          {label}
-        </span>
       </button>
 
       {editMode && !isDragging && (

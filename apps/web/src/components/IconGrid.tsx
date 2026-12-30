@@ -42,6 +42,7 @@ import { BlankMenu } from './BlankMenu';
 import { getIconGridMetrics, MAX_GRID_COLUMNS } from '../lib/icon-grid';
 import { WidgetTile } from './widgets/WidgetTile';
 import { WidgetContextMenu } from './widgets/WidgetContextMenu';
+import { WidgetGridContext } from './widgets/widget-grid-context';
 
 // 详情弹窗按需加载（日历详情含黄历算法库，不进入首屏主包）
 const WeatherDetailDialog = lazy(() =>
@@ -212,7 +213,17 @@ function RootGrid({
           minHeight: isList ? undefined : 'max(200px, calc(100dvh - 420px))',
         }}
       >
-        {children}
+        <WidgetGridContext.Provider
+          value={{
+            trackW,
+            rowH,
+            colGap,
+            rowGap,
+            maxCols: isList ? 1 : maxCols,
+          }}
+        >
+          {children}
+        </WidgetGridContext.Provider>
       </div>
     </div>
   );

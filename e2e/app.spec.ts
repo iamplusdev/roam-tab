@@ -948,6 +948,22 @@ test.describe('RoamTab 核心链路', () => {
       await expect(page.locator('[data-widget="weather"][data-widget-size="1x1"]')).toContainText('临颍');
       await expect(page.locator('[data-widget="weather"][data-widget-size="1x1"]')).toContainText('3°');
 
+      // 组件不小于可读尺寸（小图标时自动多占格），且与其它图标/组件互不重叠
+      const widgetSpan = await page.locator(`[data-widget-tile="${id}"]`).getAttribute('data-widget-span');
+      expect(widgetSpan).toMatch(/^([2-9]|\d{2,})x([2-9]|\d{2,})$/);
+      const overlaps = await page.evaluate((widgetId) => {
+        const target = document.querySelector(`[data-widget-tile="${widgetId}"]`)?.getBoundingClientRect();
+        if (!target) return -1;
+        const others = [...document.querySelectorAll('[data-tile]')].filter(
+          (el) => !el.closest(`[data-widget-tile="${widgetId}"]`),
+        );
+        return others.filter((el) => {
+          const r = el.getBoundingClientRect();
+          return r.left < target.right - 1 && r.right > target.left + 1 && r.top < target.bottom - 1 && r.bottom > target.top + 1;
+        }).length;
+      }, id);
+      expect(overlaps).toBe(0);
+
       await page.locator(`[data-tile="${id}"]`).click({ button: 'right' });
       await page.getByRole('menuitem', { name: '2×2' }).click();
       const card2 = page.locator('[data-widget="weather"][data-widget-size="2x2"]');
