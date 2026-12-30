@@ -79,6 +79,8 @@ jobs:
           context: .
           platforms: linux/amd64
           push: false
+          build-args: |
+            APT_MIRROR=deb.debian.org
           tags: roamtab:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max

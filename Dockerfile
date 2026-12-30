@@ -9,7 +9,9 @@ RUN sed -i "s|deb.debian.org|${APT_MIRROR}|g" /etc/apt/sources.list.d/debian.sou
 RUN npm install -g pnpm@12.30.1
 
 # 原生模块（better-sqlite3 / esbuild）需要编译工具链
-RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
+# 显式设置拉取超时与重试，避免 arm64 模拟构建时 apt 连接卡死直至任务超时
+RUN apt-get -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o Acquire::Retries=3 update -qq \
+    && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o Acquire::Retries=3 install -y -qq --no-install-recommends \
     python3 make g++ \
     && rm -rf /var/lib/apt/lists/*
 

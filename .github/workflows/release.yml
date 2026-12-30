@@ -86,6 +86,9 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
+          # CI 构建机在海外，直接使用 Debian 官方源，避免默认镜像源（aliyun）偶发卡住 arm64 模拟构建
+          build-args: |
+            APT_MIRROR=deb.debian.org
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
