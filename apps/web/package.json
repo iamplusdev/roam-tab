@@ -14,16 +14,16 @@
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
     "@roamtab/shared": "workspace:*",
-    "lucide-react": "^0.468.0",
+    "lucide-react": "^1.96.0",
     "lunar-javascript": "^1.8.2",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "simple-icons": "^16.41.0",
-    "zustand": "^5.0.2"
+    "zustand": "^5.1.1"
   },
   "devDependencies": {
-    "@types/react": "^18.3.18",
-    "@types/react-dom": "^18.3.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^4.3.4",
     "autoprefixer": "^10.4.20",
     "postcss": "^8.4.49",
