@@ -15,6 +15,16 @@ body,
   overscroll-behavior: none;
 }
 
+/* 根背景保持不透明（与默认壁纸同色系），浏览器才能为文字启用系统子像素抗锯齿；
+   壁纸本身由 Backdrop 覆盖，这里只在首帧/图片加载前可见 */
+html {
+  background-color: #a8d2ef;
+}
+
+html.dark {
+  background-color: #0f172a;
+}
+
 /* 主页面所有滚动容器默认不显示滚动条；弹窗/抽屉的 .nice-scroll 另行保留细滚动条 */
 * {
   scrollbar-width: none;
@@ -25,10 +35,11 @@ body,
 }
 
 body {
-  font-family: Inter, system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  -webkit-font-smoothing: antialiased;
+  /* Windows 下优先使用 UI 变体（Segoe UI Variable / 微软雅黑 UI），小字号字形更清晰；
+     不设置 -webkit-font-smoothing / text-rendering，保留系统默认的次像素渲染与字形微调 */
+  font-family: Inter, 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'PingFang SC',
+    'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
   -webkit-tap-highlight-color: transparent;
-  text-rendering: optimizeLegibility;
 }
 
 html {

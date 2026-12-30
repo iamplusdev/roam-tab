@@ -862,17 +862,35 @@ test.describe('RoamTab 核心链路', () => {
 
       // 滚动区上下边缘渐隐：初始仅底部有提示，滚轮滚动后顶部出现渐隐，避免图标被硬边削掉
       await expect(page.locator('[data-grid-scroll]')).toHaveAttribute('data-scroll-fade', /bottom|both/);
+      await expect(page.locator('[data-scroll-fade-bottom]')).toHaveCSS('opacity', '1');
       await page.locator('[data-grid-scroll]').hover();
       await page.mouse.wheel(0, 160);
       await expect
         .poll(async () => page.evaluate(() => document.querySelector<HTMLElement>('[data-grid-scroll]')?.scrollTop ?? 0))
         .toBeGreaterThan(0);
       await expect(page.locator('[data-grid-scroll]')).toHaveAttribute('data-scroll-fade', /top|both/);
-      const mask = await page.locator('[data-grid-scroll]').evaluate((el) => {
-        const cs = getComputedStyle(el);
-        return cs.maskImage || (cs as unknown as { webkitMaskImage?: string }).webkitMaskImage || '';
+      // 渐隐只作用于上下覆盖层（毛玻璃 + 蒙版），滚动内容本身不加 mask，
+      // 否则整棵子树会被合成为透明图层、文字失去系统次像素抗锯齿而发虚
+      const fade = await page.evaluate(() => {
+        const scrollEl = document.querySelector<HTMLElement>('[data-grid-scroll]')!;
+        const top = document.querySelector<HTMLElement>('[data-scroll-fade-top]')!;
+        const bottom = document.querySelector<HTMLElement>('[data-scroll-fade-bottom]')!;
+        const cs = getComputedStyle(scrollEl);
+        const topCs = getComputedStyle(top);
+        const bottomCs = getComputedStyle(bottom);
+        const maskOf = (style: CSSStyleDeclaration) =>
+          style.maskImage || (style as unknown as { webkitMaskImage?: string }).webkitMaskImage || '';
+        return {
+          scrollMask: maskOf(cs),
+          topMask: maskOf(topCs),
+          bottomBlur: bottomCs.backdropFilter,
+        };
       });
-      expect(mask).toContain('linear-gradient');
+      expect(fade.scrollMask).toBe('none');
+      expect(fade.topMask).toContain('linear-gradient');
+      expect(fade.bottomBlur).toContain('blur');
+      // 渐隐有 200ms 过渡，用可重试断言等待顶部覆盖层完全显现
+      await expect(page.locator('[data-scroll-fade-top]')).toHaveCSS('opacity', '1');
     } finally {
       for (const id of created) await request.delete(`/api/nodes/${id}`);
     }
@@ -1218,6 +1236,15 @@ test.describe('RoamTab 核心链路', () => {
       await page.mouse.move(from.x + 12, from.y, { steps: 3 });
       await page.mouse.move(target.x, target.y, { steps: 10 });
       await page.waitForTimeout(120);
+      // 拖拽浮层显示组件卡片本体（不是默认图标），尺寸与组件实际占格一致；原位显示灰色占位块
+      const ghost = page.locator('[data-widget-drag-ghost]');
+      await expect(ghost).toBeVisible();
+      // 该用例天气接口固定返回 500，浮层应呈现组件自身的错误卡片，而不是普通链接的默认图标
+      await expect(ghost).toContainText('500 Internal Server Error');
+      await expect(ghost.locator('[data-icon-box]')).toHaveCount(0);
+      const ghostBox = await ghost.boundingBox();
+      expect(ghostBox!.width).toBeGreaterThan(220);
+      await expect(page.locator(`[data-widget-tile="${widget.id}"] [data-drag-source]`)).toBeVisible();
       await page.mouse.up();
       await expect
         .poll(async () => (await listNodes()).find((n) => n.id === widget.id)?.orderIndex)

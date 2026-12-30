@@ -102,7 +102,7 @@ function FolderGroupInner({
         style={{ zIndex: PANEL_Z_INDEX }}
       >
         {/* 标题：白色无底色，居中浮在面板上方 */}
-        <div className="mb-4 flex max-w-full items-center gap-2 px-4 text-white [text-shadow:0_2px_10px_rgba(8,30,55,0.55)] sm:mb-5">
+        <div className="mb-4 flex max-w-full items-center gap-2 px-4 text-white [text-shadow:0_1px_3px_rgba(8,30,55,0.6)] sm:mb-5">
           <span className="truncate text-[16px] font-medium tracking-wide sm:text-[17px]">{folder.name}</span>
           <span className="shrink-0 rounded-full bg-white/20 px-2 py-px text-[11px] font-medium leading-tight text-white/90">
             {children.length}

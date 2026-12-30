@@ -52,7 +52,7 @@ export function CalendarWidget({ size, onOpenDetail }: Props) {
           <span className="text-[40px] font-bold leading-none tracking-tight text-slate-900">
             {String(info.day).padStart(2, '0')}
           </span>
-          <span className="text-[9px] text-slate-400">第{info.dayOfYear}天 第{info.weekOfYear}周</span>
+          <span className="text-[10px] text-slate-400">第{info.dayOfYear}天 第{info.weekOfYear}周</span>
           <span className="text-[11px] font-medium text-slate-600">
             {info.lunarMonth}{info.lunarDay} {info.weekLabel}
           </span>
@@ -86,7 +86,7 @@ export function CalendarWidget({ size, onOpenDetail }: Props) {
       </div>
 
       <div className="flex min-w-0 flex-1 flex-col px-2 py-1.5">
-        <div className="grid grid-cols-7 text-center text-[9px] font-medium text-slate-400">
+        <div className="grid grid-cols-7 text-center text-[10px] font-medium text-slate-400">
           {WEEK_HEADS.map((w, i) => (
             <span key={w} className={i >= 5 ? 'text-[#f05a5a]' : ''}>{w}</span>
           ))}
@@ -123,7 +123,7 @@ export function CalendarWidget({ size, onOpenDetail }: Props) {
                   </span>
                   {holiday && (
                     <span
-                      className={`absolute -right-[9px] -top-[3px] rounded-[2px] px-[1px] text-[7px] font-bold text-white ${
+                      className={`absolute -right-[9px] -top-[3px] rounded-[2px] px-[1px] text-[8px] font-bold text-white ${
                         holiday.kind === 'off' ? 'bg-[#f05a5a]' : 'bg-slate-500'
                       }`}
                     >
@@ -131,7 +131,7 @@ export function CalendarWidget({ size, onOpenDetail }: Props) {
                     </span>
                   )}
                 </span>
-                <span className="max-w-full truncate text-[7px] text-slate-400">{sub}</span>
+                <span className="max-w-full truncate text-[8px] text-slate-400">{sub}</span>
               </button>
             );
           })}

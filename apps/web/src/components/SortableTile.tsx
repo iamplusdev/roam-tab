@@ -141,7 +141,7 @@ export function TileContent({
     : {
         fontSize: icons.labelSize,
         color: icons.labelColor,
-        textShadow: '0 1px 3px rgba(8,30,55,0.5), 0 2px 8px rgba(8,30,55,0.28)',
+        textShadow: '0 1px 2px rgba(8,30,55,0.6)',
       };
 
   if (isList) {

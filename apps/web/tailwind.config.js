@@ -9,7 +9,17 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['Inter', 'system-ui', '-apple-system', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', 'sans-serif'],
+        sans: [
+          'Inter',
+          'Segoe UI Variable Text',
+          'Segoe UI',
+          'system-ui',
+          '-apple-system',
+          'PingFang SC',
+          'Microsoft YaHei UI',
+          'Microsoft YaHei',
+          'sans-serif',
+        ],
       },
       colors: {
         accent: 'var(--accent, #2f7cf6)',

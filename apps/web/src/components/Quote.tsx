@@ -51,7 +51,7 @@ export function Quote() {
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-10 mx-auto max-w-[760px] px-4 text-center sm:bottom-10 sm:px-8">
-      <span className="text-[11.5px] font-light leading-relaxed tracking-wide text-white [text-shadow:0_1px_3px_rgba(8,30,55,0.7),0_2px_12px_rgba(8,30,55,0.55)] sm:text-[12.5px]">
+      <span className="text-xs font-normal leading-relaxed tracking-wide text-white [text-shadow:0_1px_2px_rgba(8,30,55,0.7)] sm:text-[13px]">
         「 {quote.text} 」
         {quote.from ? <span className="ml-1 text-white/75">—— {quote.from}</span> : null}
       </span>

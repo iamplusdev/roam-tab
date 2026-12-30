@@ -45,14 +45,14 @@ export function OnboardingCard() {
   return (
     <section
       aria-label="新手引导"
-      className="mt-5 flex w-full max-w-[720px] items-start justify-between gap-3 rounded-2xl border border-white/35 bg-white/15 px-4 py-3 text-white shadow-lg backdrop-blur-xl"
+      className="mt-5 flex w-full max-w-[720px] items-start justify-between gap-3 rounded-2xl border border-white/25 bg-slate-900/35 px-4 py-3 text-white shadow-lg"
     >
       <div className="min-w-0">
         <p className="flex items-center gap-1.5 text-sm font-semibold">
           <Sparkles size={15} />
           欢迎使用 RoamTab
         </p>
-        <p className="mt-1 text-xs leading-relaxed text-white/80">
+        <p className="mt-1 text-xs leading-relaxed text-white/90">
           三步开始：新建图标、从浏览器书签批量导入，或按喜好调整外观与壁纸；所有数据都保存在你自己的服务器上。
         </p>
         <div className="mt-2.5 flex flex-wrap gap-2">

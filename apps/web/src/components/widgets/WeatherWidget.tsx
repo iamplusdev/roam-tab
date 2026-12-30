@@ -69,7 +69,7 @@ export function WeatherWidget({ node, size }: Props) {
 
   if (error && !data) {
     return (
-      <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 rounded-[18px] border border-white/15 bg-[#5d7c92]/75 px-3 text-center text-white shadow-[0_10px_28px_-14px_rgba(6,24,48,0.55)] backdrop-blur-xl">
+      <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 rounded-[18px] border border-white/15 bg-[#567a92]/90 px-3 text-center text-white shadow-[0_10px_28px_-14px_rgba(6,24,48,0.55)]">
         <RefreshCw size={16} className="opacity-75" />
         <span className="line-clamp-2 text-[10px] text-white/80">{error}</span>
       </div>
@@ -78,7 +78,7 @@ export function WeatherWidget({ node, size }: Props) {
 
   if (!current) {
     return (
-      <div className="flex h-full w-full items-center justify-center rounded-[18px] border border-white/15 bg-[#5d7c92]/75 text-xs text-white/75 shadow-[0_10px_28px_-14px_rgba(6,24,48,0.55)] backdrop-blur-xl">
+      <div className="flex h-full w-full items-center justify-center rounded-[18px] border border-white/15 bg-[#567a92]/90 text-xs text-white/75 shadow-[0_10px_28px_-14px_rgba(6,24,48,0.55)]">
         {loading ? '天气加载中…' : '暂无天气数据'}
       </div>
     );
@@ -89,9 +89,9 @@ export function WeatherWidget({ node, size }: Props) {
       <div
         data-widget="weather"
         data-widget-size="1x1"
-        className="flex h-full w-full flex-col items-center justify-center gap-0.5 rounded-[18px] border border-white/15 bg-[#5d7c92]/75 px-1.5 text-white shadow-[0_10px_28px_-14px_rgba(6,24,48,0.55)] backdrop-blur-xl"
+        className="flex h-full w-full flex-col items-center justify-center gap-0.5 rounded-[18px] border border-white/15 bg-[#567a92]/90 px-1.5 text-white shadow-[0_10px_28px_-14px_rgba(6,24,48,0.55)]"
       >
-        <span className="flex max-w-full items-center gap-0.5 text-[10px] font-medium text-white/90">
+        <span className="flex max-w-full items-center gap-0.5 text-[11px] font-medium text-white/95">
           <MapPin size={9} className="shrink-0" />
           <span className="truncate">{city}</span>
         </span>
@@ -107,10 +107,10 @@ export function WeatherWidget({ node, size }: Props) {
       <div
         data-widget="weather"
         data-widget-size="2x2"
-        className="flex h-full w-full flex-col justify-between rounded-[18px] border border-white/15 bg-[#5d7c92]/75 p-3 text-white shadow-[0_10px_28px_-14px_rgba(6,24,48,0.55)] backdrop-blur-xl"
+        className="flex h-full w-full flex-col justify-between rounded-[18px] border border-white/15 bg-[#567a92]/90 p-3 text-white shadow-[0_10px_28px_-14px_rgba(6,24,48,0.55)]"
       >
         <div className="flex items-start justify-between gap-1">
-          <span className="flex max-w-[70%] items-center gap-1 text-[11px] font-medium text-white/90">
+          <span className="flex max-w-[70%] items-center gap-1 text-xs font-medium text-white/95">
             <MapPin size={11} className="shrink-0" />
             <span className="truncate">{city}</span>
           </span>
@@ -119,7 +119,7 @@ export function WeatherWidget({ node, size }: Props) {
         <div className="text-[36px] font-light leading-none tracking-tight">
           {Math.round(current.temperature)}°
         </div>
-        <div className="space-y-0.5 text-[10px] leading-tight text-white/90">
+        <div className="space-y-0.5 text-[11px] leading-tight text-white/95">
           <div className="truncate">
             AQI {aqiLevel(current.aqi)}
             {current.aqi !== null ? `/${Math.round(current.aqi)}` : ''}
@@ -139,11 +139,11 @@ export function WeatherWidget({ node, size }: Props) {
     <div
       data-widget="weather"
       data-widget-size="4x2"
-      className="flex h-full w-full flex-col justify-between rounded-[18px] border border-white/15 bg-[#5d7c92]/75 px-4 py-3 text-white shadow-[0_10px_28px_-14px_rgba(6,24,48,0.55)] backdrop-blur-xl"
+      className="flex h-full w-full flex-col justify-between rounded-[18px] border border-white/15 bg-[#567a92]/90 px-4 py-3 text-white shadow-[0_10px_28px_-14px_rgba(6,24,48,0.55)]"
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <span className="flex items-center gap-1 text-[11px] font-medium text-white/90">
+          <span className="flex items-center gap-1 text-xs font-medium text-white/95">
             <MapPin size={11} className="shrink-0" />
             <span className="truncate">{city}</span>
           </span>
@@ -153,11 +153,11 @@ export function WeatherWidget({ node, size }: Props) {
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1 text-right">
           <WeatherIcon kind={info.kind} size={28} />
-          <span className="text-[10px] text-white/90">
+          <span className="text-[11px] text-white/95">
             {info.label} · {aqiLevel(current.aqi)}
           </span>
           {today && (
-            <span className="whitespace-nowrap text-[9px] text-white/80">
+            <span className="whitespace-nowrap text-[10px] text-white/90">
               最低 {Math.round(today.min)}° 最高 {Math.round(today.max)}°
             </span>
           )}
@@ -170,9 +170,9 @@ export function WeatherWidget({ node, size }: Props) {
           const label = i === 0 ? '明天' : weekdayOf(d.date);
           return (
             <div key={d.date} className="flex min-w-0 flex-col items-center gap-0.5 text-center">
-              <span className="truncate text-[10px] text-white/85">{label}</span>
+              <span className="truncate text-[11px] text-white/95">{label}</span>
               <WeatherIcon kind={dayInfo.kind} size={18} />
-              <span className="whitespace-nowrap text-[10px] font-medium leading-tight">
+              <span className="whitespace-nowrap text-[11px] font-medium leading-tight">
                 {Math.round(d.min)}~{Math.round(d.max)}°
               </span>
             </div>

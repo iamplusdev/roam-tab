@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { X } from 'lucide-react';
 import type { Node, WidgetSize } from '@roamtab/shared';
+import { useAppStore } from '../../store/useAppStore';
 
 // 黄历算法库约 200KB（压缩后），只在页面实际放置了对应组件时才加载
 const WeatherWidget = lazy(() => import('./WeatherWidget').then((m) => ({ default: m.WeatherWidget })));
@@ -41,7 +42,7 @@ export function WidgetTile({
       data-widget-type={node.widgetType}
       data-widget-span={`${span.cols}x${span.rows}`}
       style={{ touchAction: 'manipulation' }}
-      className={`relative h-full w-full min-h-0 min-w-0 select-none ${isDragging ? 'opacity-60' : ''}`}
+      className="relative h-full w-full min-h-0 min-w-0 select-none"
     >
       <button
         type="button"
@@ -59,19 +60,28 @@ export function WidgetTile({
         }}
         className="group relative flex h-full w-full cursor-grab items-stretch justify-stretch rounded-[18px] text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70 active:cursor-grabbing"
       >
-        <Suspense
-          fallback={
-            <div className="flex h-full w-full items-center justify-center rounded-[18px] bg-[#5d7c92]/60 text-[11px] text-white/80 backdrop-blur-xl">
-              加载中…
-            </div>
-          }
-        >
-          {node.widgetType === 'calendar' ? (
-            <CalendarWidget size={size} onOpenDetail={() => !editMode && onOpenDetail(node)} />
-          ) : (
-            <WeatherWidget node={node} size={size} />
-          )}
-        </Suspense>
+        {isDragging ? (
+          // 原位只留灰色磨砂占位块（与普通图标拖拽一致），组件本体由 DragOverlay 浮起
+          <span
+            aria-hidden
+            data-drag-source=""
+            className="pointer-events-none block h-full w-full rounded-[18px] border border-white/25 bg-slate-500/40 shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] backdrop-blur-sm"
+          />
+        ) : (
+          <Suspense
+            fallback={
+              <div className="flex h-full w-full items-center justify-center rounded-[18px] bg-[#567a92]/90 text-[11px] text-white/80">
+                加载中…
+              </div>
+            }
+          >
+            {node.widgetType === 'calendar' ? (
+              <CalendarWidget size={size} onOpenDetail={() => !editMode && onOpenDetail(node)} />
+            ) : (
+              <WeatherWidget node={node} size={size} />
+            )}
+          </Suspense>
+        )}
       </button>
 
       {editMode && !isDragging && (
@@ -97,6 +107,36 @@ export function WidgetTile({
           <X size={12} strokeWidth={3} />
         </button>
       )}
+    </div>
+  );
+}
+
+/**
+ * 组件拖拽浮层：按组件真实尺寸渲染同样的组件卡片（与图标只浮起图标本身不同，
+ * 组件本身就是卡片，直接显示默认图标会让人误以为在拖一个普通链接）。
+ */
+export function WidgetDragPreview({ node }: { node: Node }) {
+  const layout = useAppStore((s) => s.settings.layout);
+  const isList = layout === 'list';
+  const size: WidgetSize = isList ? '1x1' : node.widgetConfig?.size ?? '1x1';
+  return (
+    <div
+      data-widget-drag-ghost=""
+      className="pointer-events-none flex h-full w-full select-none items-center justify-center"
+    >
+      <div
+        className={`overflow-hidden rounded-[18px] shadow-[0_26px_46px_-14px_rgba(4,18,38,0.55)] ring-1 ring-white/40 ${
+          isList ? 'aspect-square h-full' : 'h-full w-full'
+        }`}
+      >
+        <Suspense fallback={<div className="h-full w-full rounded-[18px] bg-[#567a92]/90" />}>
+          {node.widgetType === 'calendar' ? (
+            <CalendarWidget size={size} onOpenDetail={() => undefined} />
+          ) : (
+            <WeatherWidget node={node} size={size} />
+          )}
+        </Suspense>
+      </div>
     </div>
   );
 }

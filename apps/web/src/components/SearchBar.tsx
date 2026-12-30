@@ -151,15 +151,17 @@ export function SearchBar() {
   const submit = () => runQuery(query);
 
   // 浅色主题使用通透的白色磨砂胶囊（对齐 iTab），暗色主题沿用深色玻璃保证对比度
+  // 背景保持较高不透明度且不做背景模糊：文字位于半透明磨砂层内会退化为灰度抗锯齿，
+  // 在高分屏/125% 缩放下明显发虚；直接提高底色不透明度可让输入文字保持系统次像素渲染
   const alpha = dark
-    ? Math.min(0.9, Math.max(0.16, 0.22 + search.opacity * 0.46))
-    : Math.min(0.95, Math.max(0.58, 0.62 + search.opacity * 0.34));
+    ? Math.min(0.94, Math.max(0.5, 0.48 + search.opacity * 0.4))
+    : Math.min(0.97, Math.max(0.84, 0.8 + search.opacity * 0.18));
   const actionSize = Math.max(28, Math.min(36, search.height - 10));
 
   return (
     <div ref={wrapRef} className="relative w-full" style={{ maxWidth: search.width }}>
       <div
-        className={`flex items-center gap-1.5 border backdrop-blur-xl transition-all duration-200 ${
+        className={`flex items-center gap-1.5 border transition-all duration-200 ${
           dark
             ? focused
               ? 'border-white/45'
@@ -218,7 +220,7 @@ export function SearchBar() {
             }
           }}
           placeholder="搜索或输入网址"
-          className={`min-w-0 flex-1 bg-transparent px-2 text-base focus:outline-none sm:text-[15px] ${
+          className={`min-w-0 flex-1 bg-transparent px-2 text-base focus:outline-none ${
             dark ? 'text-white placeholder:text-white/45' : 'text-slate-800 placeholder:text-slate-400'
           }`}
         />
@@ -252,7 +254,7 @@ export function SearchBar() {
 
       {menuOpen && showSwitcher && (
         <div
-          className="absolute left-0 z-20 w-36 overflow-hidden rounded-2xl border border-white/50 bg-white/95 p-1.5 text-slate-700 shadow-2xl backdrop-blur-xl"
+          className="absolute left-0 z-20 w-36 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-1.5 text-slate-700 shadow-2xl"
           style={{ top: search.height + 8 }}
           role="listbox"
           aria-label="搜索引擎"
@@ -281,7 +283,7 @@ export function SearchBar() {
 
       {historyOpen && search.showHistory && history.length > 0 && (
         <div
-          className="absolute inset-x-0 z-20 overflow-hidden rounded-2xl border border-white/50 bg-white/95 p-1.5 text-slate-700 shadow-2xl backdrop-blur-xl"
+          className="absolute inset-x-0 z-20 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-1.5 text-slate-700 shadow-2xl"
           style={{ top: search.height + 8 }}
           role="listbox"
           aria-label="搜索历史"

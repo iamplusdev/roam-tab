@@ -40,7 +40,7 @@ import { planRootGrid, gridSlotAtPoint, gridCellRect, type RootGridPlan } from '
 import { useGridColumns } from '../lib/useGridColumns';
 import { BlankMenu } from './BlankMenu';
 import { getIconGridMetrics, getWidgetGridSpan, MAX_GRID_COLUMNS } from '../lib/icon-grid';
-import { WidgetTile } from './widgets/WidgetTile';
+import { WidgetDragPreview, WidgetTile } from './widgets/WidgetTile';
 import { WidgetContextMenu } from './widgets/WidgetContextMenu';
 import { Portal } from './Portal';
 
@@ -1015,7 +1015,7 @@ export function IconGrid() {
                   style={{
                     fontSize: icons.labelSize,
                     maxWidth: `calc(100% + ${icons.gapX + 2}px)`,
-                    textShadow: '0 1px 3px rgba(8,30,55,0.5), 0 2px 8px rgba(8,30,55,0.28)',
+                    textShadow: '0 1px 2px rgba(8,30,55,0.6)',
                   }}
                   className="mt-1 truncate text-center font-medium leading-tight text-white/85"
                 >
@@ -1053,7 +1053,7 @@ export function IconGrid() {
             >
               <div
                 data-folder-ignore
-                className="pointer-events-auto flex items-center gap-1 rounded-full border border-white/25 bg-slate-950/25 p-1.5 pl-2 pr-3 shadow-[0_10px_28px_-14px_rgba(6,24,48,0.6),inset_0_1px_0_rgba(255,255,255,0.16)] backdrop-blur-xl"
+                className="pointer-events-auto flex items-center gap-1 rounded-full border border-white/25 bg-slate-900/45 p-1.5 pl-2 pr-3 shadow-[0_10px_28px_-14px_rgba(6,24,48,0.6),inset_0_1px_0_rgba(255,255,255,0.16)]"
               >
                 {groups.map((g) => {
                   const active = g.id === activeGroupKey;
@@ -1078,7 +1078,7 @@ export function IconGrid() {
                     </button>
                   );
                 })}
-                <span className="ml-1.5 text-[11px] font-medium tracking-wide text-white/90 [text-shadow:0_1px_3px_rgba(8,30,55,0.65),0_2px_8px_rgba(8,30,55,0.4)]">
+                <span className="ml-1.5 text-xs font-medium tracking-wide text-white [text-shadow:0_1px_2px_rgba(8,30,55,0.65)]">
                   {activeGroup?.name}
                 </span>
               </div>
@@ -1127,18 +1127,22 @@ export function IconGrid() {
 
       <Portal>
         <DragOverlay dropAnimation={null}>
-          {activeNode && (
-            // 只浮起图标本身：无玻璃背板、无名称，配合原位置与落点的灰色占位块
-            <div data-drag-ghost="" className="pointer-events-none flex h-full w-full scale-110 items-center justify-center drop-shadow-[0_18px_26px_rgba(4,18,38,0.45)]">
-              <TileContent
-                node={activeNode}
-                childNodes={childrenOf.get(activeNode.id)}
-                onToggleFolder={() => undefined}
-                iconOnly
-                dragging
-              />
-            </div>
-          )}
+          {activeNode &&
+            (activeNode.type === 'widget' ? (
+              // 组件：浮起与组件真实尺寸一致的卡片本体，而不是默认图标
+              <WidgetDragPreview node={activeNode} />
+            ) : (
+              // 普通图标：只浮起图标本身，无玻璃背板、无名称，配合原位置与落点的灰色占位块
+              <div data-drag-ghost="" className="pointer-events-none flex h-full w-full scale-110 items-center justify-center drop-shadow-[0_18px_26px_rgba(4,18,38,0.45)]">
+                <TileContent
+                  node={activeNode}
+                  childNodes={childrenOf.get(activeNode.id)}
+                  onToggleFolder={() => undefined}
+                  iconOnly
+                  dragging
+                />
+              </div>
+            ))}
         </DragOverlay>
       </Portal>
 

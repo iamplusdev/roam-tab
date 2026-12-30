@@ -52,7 +52,7 @@ export function Clock() {
     lineHeight: 1,
     letterSpacing: '-0.03em',
     fontVariantNumeric: 'tabular-nums',
-    textShadow: '0 4px 22px rgba(10,40,70,0.28)',
+    textShadow: '0 3px 14px rgba(10,40,70,0.26)',
     ...(isGradient
       ? {
           backgroundImage: 'linear-gradient(100deg, #ffffff, #e6f4ff, #ffe8f4)',
@@ -94,7 +94,7 @@ export function Clock() {
       </div>
       {dateParts.length > 0 && (
         <div
-          className="mt-2 text-[11px] font-normal tracking-[0.06em] [text-shadow:0_1px_5px_rgba(8,30,55,0.55)] sm:mt-2.5 sm:text-[13px]"
+          className="mt-2 text-xs font-normal tracking-[0.06em] [text-shadow:0_1px_2px_rgba(8,30,55,0.6)] sm:mt-2.5 sm:text-[13px]"
           style={{ color: isGradient ? '#ffffff' : clock.color, opacity: 0.94 }}
         >
           {dateParts.join(' · ')}

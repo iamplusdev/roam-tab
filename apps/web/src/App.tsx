@@ -84,15 +84,6 @@ export default function App() {
       window.removeEventListener('resize', updateScrollFade);
     };
   }, [updateScrollFade, nodes, loading, settings.minimal]);
-  const scrollFadeMask =
-    scrollFade.top && scrollFade.bottom
-      ? 'linear-gradient(to bottom, transparent 0, #000 24px, #000 calc(100% - 24px), transparent 100%)'
-      : scrollFade.top
-        ? 'linear-gradient(to bottom, transparent 0, #000 24px)'
-        : scrollFade.bottom
-          ? 'linear-gradient(to top, transparent 0, #000 24px)'
-          : undefined;
-
   useEffect(() => {
     void load();
     void refreshSync();
@@ -253,39 +244,60 @@ export default function App() {
         )}
 
         {!settings.minimal && (
-          <div
-            ref={gridScrollRef}
-            data-grid-scroll=""
-            data-scroll-fade={
-              scrollFade.top && scrollFade.bottom
-                ? 'both'
-                : scrollFade.top
-                  ? 'top'
-                  : scrollFade.bottom
-                    ? 'bottom'
-                    : 'none'
-            }
-            onScroll={updateScrollFade}
-            style={
-              scrollFadeMask
-                ? { maskImage: scrollFadeMask, WebkitMaskImage: scrollFadeMask }
-                : undefined
-            }
-            className="hide-scrollbar mt-6 min-h-0 w-full flex-1 overflow-y-auto overscroll-contain pb-5 pt-3 sm:mt-10"
-          >
-            {loading && nodes.length === 0 ? (
-              <div className="flex items-center justify-center gap-2 py-12 text-sm text-white/70">
-                <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/25 border-t-white" />
-                加载中…
-              </div>
-            ) : (
-              <>
-                {nodes.length === 0 && (
-                  <div className="mb-5 text-center text-sm text-white/70">还没有图标，点击「添加图标」开始</div>
-                )}
-                <IconGrid />
-              </>
-            )}
+          <div className="relative mt-6 flex min-h-0 w-full flex-1 flex-col sm:mt-10">
+            <div
+              ref={gridScrollRef}
+              data-grid-scroll=""
+              data-scroll-fade={
+                scrollFade.top && scrollFade.bottom
+                  ? 'both'
+                  : scrollFade.top
+                    ? 'top'
+                    : scrollFade.bottom
+                      ? 'bottom'
+                      : 'none'
+              }
+              onScroll={updateScrollFade}
+              className="hide-scrollbar min-h-0 w-full flex-1 overflow-y-auto overscroll-contain pb-5 pt-3"
+            >
+              {loading && nodes.length === 0 ? (
+                <div className="flex items-center justify-center gap-2 py-12 text-sm text-white/70">
+                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/25 border-t-white" />
+                  加载中…
+                </div>
+              ) : (
+                <>
+                  {nodes.length === 0 && (
+                    <div className="mb-5 text-center text-sm text-white/70">还没有图标，点击「添加图标」开始</div>
+                  )}
+                  <IconGrid />
+                </>
+              )}
+            </div>
+            {/* 上下边缘渐隐：只对覆盖层自身做毛玻璃 + 蒙版，不给滚动内容加 mask，
+                避免整棵子树被合成为透明图层、文字失去亚像素抗锯齿而发虚 */}
+            <div
+              aria-hidden
+              data-scroll-fade-top=""
+              className={`pointer-events-none absolute inset-x-0 top-0 z-10 h-7 backdrop-blur-[6px] transition-opacity duration-200 ${
+                scrollFade.top ? 'opacity-100' : 'opacity-0'
+              }`}
+              style={{
+                maskImage: 'linear-gradient(to bottom, #000 0%, rgba(0,0,0,0.6) 45%, transparent 100%)',
+                WebkitMaskImage: 'linear-gradient(to bottom, #000 0%, rgba(0,0,0,0.6) 45%, transparent 100%)',
+              }}
+            />
+            <div
+              aria-hidden
+              data-scroll-fade-bottom=""
+              className={`pointer-events-none absolute inset-x-0 bottom-0 z-10 h-7 backdrop-blur-[6px] transition-opacity duration-200 ${
+                scrollFade.bottom ? 'opacity-100' : 'opacity-0'
+              }`}
+              style={{
+                maskImage: 'linear-gradient(to top, #000 0%, rgba(0,0,0,0.6) 45%, transparent 100%)',
+                WebkitMaskImage: 'linear-gradient(to top, #000 0%, rgba(0,0,0,0.6) 45%, transparent 100%)',
+              }}
+            />
           </div>
         )}
 
