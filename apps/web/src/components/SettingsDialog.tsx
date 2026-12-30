@@ -448,6 +448,8 @@ export function SettingsDialog({ open, onClose, initialSection }: Props) {
   const [wallpaperUrl, setWallpaperUrl] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
   const [wallpaperNotice, setWallpaperNotice] = useState<string | null>(null);
+  const [uploadingWallpaper, setUploadingWallpaper] = useState(false);
+  const wallpaperFileInputRef = useRef<HTMLInputElement>(null);
 
   // 重置
   const [confirmReset, setConfirmReset] = useState(false);
@@ -761,6 +763,38 @@ export function SettingsDialog({ open, onClose, initialSection }: Props) {
       }
     : { background: presetGradient(settings.wallpaper.preset) };
   const previewBlur = settings.wallpaper.blur;
+
+  const onPickWallpaperFile = async (file: File | undefined) => {
+    if (!file) return;
+    const allowed = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif', 'image/svg+xml'];
+    if (!allowed.includes(file.type)) {
+      setWallpaperNotice('仅支持 PNG / JPEG / WebP / GIF / AVIF / SVG 图片');
+      return;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      setWallpaperNotice('图片大小不能超过 8MB');
+      return;
+    }
+    setUploadingWallpaper(true);
+    setWallpaperNotice(null);
+    try {
+      const data = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error('读取文件失败'));
+        reader.readAsDataURL(file);
+      });
+      const result = await api.uploadWallpaper({ filename: file.name, mime: file.type, data });
+      setWallpaperUrl(result.url);
+      update({ wallpaper: { imageUrl: result.url } });
+      setWallpaperNotice('壁纸已上传并应用（图片仅保存在本机；其它设备缺少该文件时会自动回退预设壁纸）');
+    } catch (err) {
+      setWallpaperNotice(`上传失败：${errMsg(err, '未知错误')}`);
+    } finally {
+      setUploadingWallpaper(false);
+      if (wallpaperFileInputRef.current) wallpaperFileInputRef.current.value = '';
+    }
+  };
 
   const downloadWallpaper = async () => {
     setWallpaperNotice(null);
@@ -1402,6 +1436,14 @@ export function SettingsDialog({ open, onClose, initialSection }: Props) {
                     </button>
                     <button
                       type="button"
+                      disabled={uploadingWallpaper}
+                      onClick={() => wallpaperFileInputRef.current?.click()}
+                      className="rounded-lg bg-white/90 px-3 py-1.5 text-xs font-medium text-slate-700 shadow transition hover:bg-white disabled:opacity-60"
+                    >
+                      {uploadingWallpaper ? '上传中…' : '上传图片'}
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => void downloadWallpaper()}
                       className="rounded-lg bg-white/90 px-3 py-1.5 text-xs font-medium text-slate-700 shadow transition hover:bg-white"
                     >
@@ -1409,6 +1451,14 @@ export function SettingsDialog({ open, onClose, initialSection }: Props) {
                     </button>
                   </div>
                 </div>
+                <input
+                  ref={wallpaperFileInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif,image/avif,image/svg+xml"
+                  aria-label="上传壁纸图片"
+                  className="hidden"
+                  onChange={(e) => void onPickWallpaperFile(e.target.files?.[0])}
+                />
                 {wallpaperNotice && <p className="mt-2 text-[11px] text-slate-500">{wallpaperNotice}</p>}
 
                 {pickerOpen && (
@@ -1445,7 +1495,7 @@ export function SettingsDialog({ open, onClose, initialSection }: Props) {
                     </div>
 
                     <label className="mt-3 block text-xs text-slate-600">
-                      自定义图片地址
+                      自定义图片地址（也可点击预览图下的「上传图片」，支持 ≤8MB 的 PNG / JPEG / WebP / GIF / AVIF / SVG）
                       <div className="mt-1.5 flex gap-2">
                         <input
                           value={wallpaperUrl}

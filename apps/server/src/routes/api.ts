@@ -5,9 +5,10 @@ import { settings, conflictLog, backups } from '../db/schema.js';
 import type { SecretStore } from '../services/secret-store.js';
 import type { IconService } from '../services/icon-service.js';
 import type { IconFetchService } from '../services/icon-fetch-service.js';
+import type { WallpaperService } from '../services/wallpaper-service.js';
 import type { RealtimeBus } from '../realtime.js';
 import {
-  settingsBody, nodeCreateBody, nodePatchBody, reorderBody, groupBody, groupIdBody, importBody, pinBody, iconUploadBody, iconFetchBody,
+  settingsBody, nodeCreateBody, nodePatchBody, reorderBody, groupBody, groupIdBody, importBody, pinBody, iconUploadBody, iconFetchBody, wallpaperUploadBody,
 } from './schemas.js';
 import { NodeService } from '../services/node-service.js';
 import { ScanService } from '../services/scan-service.js';
@@ -41,6 +42,7 @@ export interface ApiOptions {
   secrets: SecretStore;
   iconService: IconService;
   iconFetchService: IconFetchService;
+  wallpaperService: WallpaperService;
   events: RealtimeBus;
   basePath: string;
 }
@@ -60,7 +62,7 @@ function mergeSettingsCompat(current: Settings, rawPatch: unknown): Settings {
 
 export async function registerApi(app: FastifyInstance, opts: ApiOptions) {
   const {
-    db, accounts, nodeServiceFor, scanService, syncFor, secrets, iconService, iconFetchService, events, basePath,
+    db, accounts, nodeServiceFor, scanService, syncFor, secrets, iconService, iconFetchService, wallpaperService, events, basePath,
   } = opts;
   const prefix = `${basePath}/api`.replace(/\/+/g, '/');
 
@@ -435,6 +437,26 @@ export async function registerApi(app: FastifyInstance, opts: ApiOptions) {
     const { ref } = request.params as { ref: string };
     const found = iconService.read(ownerIdOf(request), ref);
     if (!found) return reply.code(404).send({ error: '图标不存在' });
+    reply.header('Cache-Control', 'private, max-age=31536000, immutable');
+    reply.type(found.mime);
+    return reply.send(found.body);
+  });
+
+  // ---------- 上传壁纸（本地资产，按账号隔离，不进入 WebDAV 快照） ----------
+  app.post(
+    `${prefix}/wallpapers`,
+    { bodyLimit: 12 * 1024 * 1024, schema: { body: wallpaperUploadBody } },
+    async (request, reply) => {
+      const result = wallpaperService.upload(ownerIdOf(request), (request.body ?? {}) as Record<string, unknown>);
+      reply.code(201);
+      return { ...result, url: `${basePath}/api-wallpapers/${encodeURIComponent(result.ref)}` };
+    },
+  );
+
+  app.get(`${basePath}/api-wallpapers/:ref`, async (request, reply) => {
+    const { ref } = request.params as { ref: string };
+    const found = wallpaperService.read(ownerIdOf(request), ref);
+    if (!found) return reply.code(404).send({ error: '壁纸不存在' });
     reply.header('Cache-Control', 'private, max-age=31536000, immutable');
     reply.type(found.mime);
     return reply.send(found.body);

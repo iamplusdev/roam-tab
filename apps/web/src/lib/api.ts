@@ -257,6 +257,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(input),
     }),
+  uploadWallpaper: (input: { filename?: string; mime: string; data: string }) =>
+    request<{ ref: string; mime: string; size: number; url: string }>('/wallpapers', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
   /** 按网址抓取站点图标，返回保存后的本地图标 ref */
   fetchIcon: (url: string) =>
     request<{ ref: string; mime: string; size: number; sourceUrl: string }>('/icons/fetch', {

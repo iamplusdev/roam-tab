@@ -125,6 +125,20 @@ export const iconFiles = sqliteTable(
   (t) => [primaryKey({ columns: [t.ownerId, t.ref] })],
 );
 
+export const wallpaperFiles = sqliteTable(
+  'wallpaper_files',
+  {
+    ownerId: text('owner_id').notNull().default('local'),
+    ref: text('ref').notNull(),
+    filename: text('filename').notNull(),
+    hash: text('hash').notNull(),
+    mime: text('mime').notNull(),
+    size: integer('size').notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.ownerId, t.ref] })],
+);
+
 export const opQueue = sqliteTable('op_queue', {
   id: text('id').primaryKey(),
   ownerId: text('owner_id').notNull().default('local'),

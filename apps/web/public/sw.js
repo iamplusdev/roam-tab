@@ -27,8 +27,8 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  // 接口与上传图标始终走网络：避免把陈旧数据/鉴权响应写进缓存
-  if (url.pathname.includes('/api/') || url.pathname.includes('/api-icons/')) return;
+  // 接口与上传的本地图片资产始终走网络：避免把陈旧数据/鉴权响应写进缓存
+  if (url.pathname.includes('/api/') || url.pathname.includes('/api-icons/') || url.pathname.includes('/api-wallpapers/')) return;
 
   if (req.mode === 'navigate') {
     event.respondWith((async () => {

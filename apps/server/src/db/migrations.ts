@@ -286,4 +286,20 @@ DROP TABLE icon_files;
 ALTER TABLE icon_files_v2 RENAME TO icon_files;
 `,
   },
+  {
+    // 上传壁纸：与图标一致的内容寻址本地资产，按账号隔离，不纳入 WebDAV 快照
+    version: '0010_wallpaper_files',
+    sql: `
+CREATE TABLE IF NOT EXISTS wallpaper_files (
+  owner_id TEXT NOT NULL,
+  ref TEXT NOT NULL,
+  filename TEXT NOT NULL,
+  hash TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (owner_id, ref)
+);
+`,
+  },
 ];

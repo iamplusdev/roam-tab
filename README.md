@@ -76,7 +76,7 @@ Docker 部署的自托管起始页：聚合搜索、图标管理、文件夹拖�
 
 ## 视觉风格
 
-- 对齐 iTab 的明亮通透风格：天空蓝渐变 + 雪山层次壁纸（5 套预设，自定义图片失败回退）、白色磨砂搜索胶囊、无胶囊的轻量日期与底部一言、透明圆角文件夹磁贴、右侧玻璃工具栏
+- 对齐 iTab 的明亮通透风格：天空蓝渐变 + 雪山层次壁纸（5 套预设，支持上传或外链自定义图片，失败自动回退）、白色磨砂搜索胶囊、无胶囊的轻量日期与底部一言、透明圆角文件夹磁贴、右侧玻璃工具栏
 - 内置品牌图标共 168 个站点：125 个已固化为官方品牌 SVG（ChatGPT / 抖音 / 飞书 / WPS / QQ 邮箱 / 百度网盘 / DeepSeek / 淘宝 / CSDN 等，构建时内联、运行时零外网依赖），其余无官方矢量源的站点使用品牌色渐变字块
 - 深色主题自动切换为深色玻璃控件；设置中心为右侧抽屉，弹窗统一 Portal 到 `body` 并使用弹窗栈
 
@@ -251,7 +251,7 @@ Compose 支持两个覆盖变量：
 
 数据持久化说明：
 
-- 所有持久化数据都在容器内 `/app/data`：SQLite 数据库（`roamtab.db` 及 WAL 文件）、WebDAV 密码加密密钥 `roamtab.db.key`、上传/抓取图标 `icons/`，账号、设置、备份快照存在数据库中。
+- 所有持久化数据都在容器内 `/app/data`：SQLite 数据库（`roamtab.db` 及 WAL 文件）、WebDAV 密码加密密钥 `roamtab.db.key`、上传/抓取图标 `icons/`、上传壁纸 `wallpapers/`，账号、设置、备份快照存在数据库中。
 - Compose 数据卷名固定为 `roamtab-data`（`name: roamtab-data`，不受项目目录名影响）。`docker compose down`、重建容器、`docker compose pull && up -d --no-build` 升级镜像、重新安装 Compose 项目（只要不删除卷）都不会丢失数据；数据库迁移在启动时自动执行。
 - **会清空数据**的操作：`docker compose down -v`、`docker volume rm roamtab-data`、`docker system prune --volumes`；以及用 `docker run` 运行时忘记挂载 `-v roamtab-data:/app/data`。重新安装/迁移机器前请先备份（或把 `ROAMTAB_DATA_DIR` 指向宿主机固定目录）。
 - 旧版 Compose（卷名为 `<项目目录名>_roamtab-data`，如 `roam-tab_roamtab-data`）升级到固定卷名时，可先复制旧卷数据：
@@ -308,7 +308,7 @@ Docker Hub 仓库页的完整说明由 `README.dockerhub.md` 维护：push 到 `
 
 升级步骤（数据库迁移在服务启动时自动执行，版本记录在 `schema_migrations`）：
 
-1. 先备份数据（数据库、`<DB_PATH>.key` 与 `data/icons/`，见上方备份命令）；
+1. 先备份数据（数据库、`<DB_PATH>.key`、`data/icons/` 与 `data/wallpapers/`，见上方备份命令）；
 2. 把 `ROAMTAB_IMAGE` 改为新版本并 `docker compose pull roamtab`，或 `docker compose up -d --build` 本地重建；
 3. `docker compose up -d` 后用 `docker compose ps` 确认 `healthy`，并检查 `/api/health` 与页面数据；
 4. 回滚：迁移只向前执行，若新版本已执行了不兼容迁移，请停容器后用升级前备份恢复整个数据目录，再把镜像换回旧版本；仅回退镜像而保留新库可能导致启动失败。
@@ -434,14 +434,15 @@ location /roamtab/ {
 
 ## 离线可用、上传图标与实时更新
 
-- **PWA**：`manifest.webmanifest` + `sw.js` 缓存页面与静态资源（API 与 `/api-icons/` 永不缓存），可安装为独立窗口应用。
+- **PWA**：`manifest.webmanifest` + `sw.js` 缓存页面与静态资源（API、`/api-icons/` 与 `/api-wallpapers/` 永不缓存），可安装为独立窗口应用。
 - **本地快照**：每次成功加载后把节点与脱敏设置写入 localStorage；服务不可达时以最近快照渲染首屏并显示「当前离线（只读浏览）」，避免白屏，恢复后可点「重试连接」。离线不做写队列，避免与 HLC 同步产生冲突。
 - **上传图标**：编辑弹窗的「图标来源 → 上传图标」支持 PNG / JPEG / WebP / GIF / SVG（≤512KB），服务端校验文件魔数、按 SHA-256 哈希去重存到 `data/icons/`，元数据记入 `icon_files`。**图标文件不纳入 WebDAV 快照**（技术方案 13.2 待定项结论），其它设备缺文件时自动降级为首字母图标。
+- **上传壁纸**：设置 → 主题/壁纸 → 预览图下「上传图片」支持 PNG / JPEG / WebP / GIF / AVIF / SVG（≤8MB），服务端校验文件魔数、按 SHA-256 哈希去重存到 `data/wallpapers/`，元数据记入 `wallpaper_files` 并按账号隔离；上传后自动应用，遮罩与模糊度设置同样生效。也可以继续填写外部图片 URL。**壁纸文件同样不纳入 WebDAV 快照**，仅同步 `wallpaper.imageUrl` 引用，其它设备缺少本地文件时自动回退预设壁纸。
 - **按地址抓取图标**：新增图标弹窗填写访问地址后点「根据地址抓取图标」，服务端请求页面解析 `link[rel*=icon]`、`apple-touch-icon`、og:image 并回退 `/favicon.ico`，按分值依次下载、校验魔数后存入本地图标库（与上传共用去重）；支持 ICO / PNG / JPEG / WebP / GIF / SVG，限制重定向与响应大小，拒绝云元数据地址，内网 / 组网站点可抓取（该接口受 API token 与同源 Origin 保护）。
 - **状态推送**：服务端在写操作与后台 WebDAV 同步完成后经 SSE 广播变更，前端合并 250ms 内的事件后按需刷新，取代定时全量轮询；断线按 1s → 30s 指数退避重连。
 
 ## 数据说明
 
 - 首次启动自动写入「添加图标 → 热门」分类的前 20 个站点作为初始图标（与 `@roamtab/shared` 的 `HOT_SITE_SEEDS` 单一来源），数据库非空时不重复写入。
-- `data/roamtab.db`（SQLite）、`data/roamtab.db.key`（凭据加密密钥）、`data/icons/`（上传图标）都属于本地资产，备份时需一并保留。
+- `data/roamtab.db`（SQLite）、`data/roamtab.db.key`（凭据加密密钥）、`data/icons/`（上传图标）、`data/wallpapers/`（上传壁纸）都属于本地资产，备份时需一并保留。
 - 每次节点变更都会写入 `op_queue`（离线队列基础）和 HLC 时间戳，为阶段 4 的 WebDAV 同步预留。

@@ -20,6 +20,7 @@ import { AccountService } from './services/account-service.js';
 import { SecretStore, migrateLegacyWebDavPassword } from './services/secret-store.js';
 import { IconService } from './services/icon-service.js';
 import { IconFetchService } from './services/icon-fetch-service.js';
+import { WallpaperService } from './services/wallpaper-service.js';
 import { RealtimeBus, type ChangeKind } from './realtime.js';
 
 export interface BuildAppOptions {
@@ -127,6 +128,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   };
   const iconService = new IconService(db, resolve(dirname(resolve(dbPath)), 'icons'));
   const iconFetchService = new IconFetchService(iconService);
+  const wallpaperService = new WallpaperService(db, resolve(dirname(resolve(dbPath)), 'wallpapers'));
 
   app.addHook('onClose', async () => {
     for (const service of syncServices.values()) service.stopAutoSync();
@@ -168,7 +170,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   });
 
   await registerApi(app, {
-    db, accounts, nodeServiceFor, scanService, syncFor, secrets, iconService, iconFetchService, events, basePath,
+    db, accounts, nodeServiceFor, scanService, syncFor, secrets, iconService, iconFetchService, wallpaperService, events, basePath,
   });
 
   // 为本地工作区与所有可用账号恢复自动同步轮询（WebDAV 未启用时自动跳过）

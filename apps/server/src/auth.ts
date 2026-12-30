@@ -26,13 +26,15 @@ const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 export function createAccessGuard(opts: AccessGuardOptions) {
   const apiPrefix = `${opts.basePath}/api/`;
   const iconsPrefix = `${opts.basePath}/api-icons/`;
+  const wallpapersPrefix = `${opts.basePath}/api-wallpapers/`;
   const allowAnyOrigin = opts.allowedOrigins.includes('*');
 
   return async function accessGuard(request: FastifyRequest, reply: FastifyReply): Promise<void> {
     const url = request.url.split('?')[0];
     const isApi = url.startsWith(apiPrefix) || url.startsWith('/api/');
-    const isIcons = url.startsWith(iconsPrefix) || url.startsWith('/api-icons/');
-    if ((!isApi && !isIcons) || url.endsWith('/api/health')) return;
+    const isAssets = url.startsWith(iconsPrefix) || url.startsWith('/api-icons/')
+      || url.startsWith(wallpapersPrefix) || url.startsWith('/api-wallpapers/');
+    if ((!isApi && !isAssets) || url.endsWith('/api/health')) return;
 
     // 设备令牌（<img> 请求无法带自定义头，因此只约束 /api/* 调用）
     if (isApi && opts.token) {
@@ -44,9 +46,9 @@ export function createAccessGuard(opts: AccessGuardOptions) {
       }
     }
 
-    // 账号会话校验：/api/auth/* 自身放行（登录/注册/重置入口），其余 API 与上传图标需登录
+    // 账号会话校验：/api/auth/* 自身放行（登录/注册/重置入口），其余 API 与本地图片资产需登录
     const isAuthRoute = url.startsWith(`${apiPrefix}auth/`) || url.startsWith('/api/auth/');
-    if ((isIcons || !isAuthRoute) && opts.accounts.authRequired() && !authenticateRequest(opts.accounts, request)) {
+    if ((isAssets || !isAuthRoute) && opts.accounts.authRequired() && !authenticateRequest(opts.accounts, request)) {
       void reply.code(401).send({ error: '请先登录', code: 'SESSION_REQUIRED' });
       return;
     }

@@ -235,6 +235,32 @@ test.describe('RoamTab 核心链路', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 
+  test('主题/壁纸：上传本地图片并应用到背景', async ({ page, request }) => {
+    await page.goto('/');
+    await page.locator('[data-side-rail] button[aria-label="关于 RoamTab"]').click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.getByRole('navigation', { name: '设置分区' }).getByRole('button', { name: '主题/壁纸' }).click();
+
+    await page
+      .locator('input[type="file"][aria-label="上传壁纸图片"]')
+      .setInputFiles({ name: 'wall.png', mimeType: 'image/png', buffer: TINY_PNG });
+    await expect(page.getByText('壁纸已上传并应用')).toBeVisible();
+
+    const settings = (await (await request.get('/api/settings')).json()) as {
+      wallpaper: { imageUrl: string };
+    };
+    expect(settings.wallpaper.imageUrl).toMatch(/^\/api-wallpapers\/[a-f0-9]{64}\.png$/);
+    const served = await request.get(settings.wallpaper.imageUrl);
+    expect(served.ok()).toBeTruthy();
+    expect(await served.body()).toEqual(TINY_PNG);
+
+    await page.locator('button[aria-label="关闭设置"]').click();
+    await expect(page.locator(`img[src="${settings.wallpaper.imageUrl}"]`)).toBeVisible();
+
+    // 还原设置，避免污染后续用例
+    await request.put('/api/settings', { data: { wallpaper: { imageUrl: '' } } });
+  });
+
   test('浏览器书签导入：解析书签 HTML 并按根级图标追加', async ({ page, request }) => {
     const html = `<!DOCTYPE NETSCAPE-Bookmark-file-1>
 <META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">

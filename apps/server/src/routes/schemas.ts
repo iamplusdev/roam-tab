@@ -113,6 +113,17 @@ export const iconFetchBody = {
   },
 };
 
+/** 8MB 图片的 base64 约 10.7MB，放宽字符串上界由 WallpaperService 再做精确大小校验 */
+export const wallpaperUploadBody = {
+  type: 'object' as const,
+  required: ['mime', 'data'],
+  properties: {
+    filename: { type: 'string' as const, maxLength: 200 },
+    mime: { type: 'string' as const, maxLength: 100 },
+    data: { type: 'string' as const, maxLength: 11_500_000 },
+  },
+};
+
 export const pinBody = {
   type: 'object' as const,
   required: ['url'],
