@@ -5,10 +5,23 @@
 html,
 body,
 #root {
+  position: fixed;
+  inset: 0;
+  width: 100%;
   height: 100%;
   margin: 0;
   /* 整页固定视口，不出现页面级滚动条；内容超出时由网格区域内部滚动 */
   overflow: hidden;
+  overscroll-behavior: none;
+}
+
+/* 主页面所有滚动容器默认不显示滚动条；弹窗/抽屉的 .nice-scroll 另行保留细滚动条 */
+* {
+  scrollbar-width: none;
+}
+
+*::-webkit-scrollbar {
+  display: none;
 }
 
 body {
@@ -48,6 +61,7 @@ textarea {
 }
 
 .nice-scroll::-webkit-scrollbar {
+  display: block;
   width: 6px;
 }
 

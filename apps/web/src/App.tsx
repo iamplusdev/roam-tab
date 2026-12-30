@@ -161,7 +161,7 @@ export default function App() {
   };
 
   return (
-    <div className="relative h-[100dvh] overflow-hidden font-sans text-white">
+    <div className="fixed inset-0 overflow-hidden font-sans text-white">
       <Backdrop />
       {showSidebar && <SideRail />}
       <NetworkBadge />
@@ -174,7 +174,7 @@ export default function App() {
       />
 
       <main
-        className={`mx-auto flex h-[100dvh] max-w-[1400px] flex-col items-center px-3 pb-[calc(5.5rem+env(safe-area-inset-bottom))] pt-[max(1.25rem,env(safe-area-inset-top))] sm:px-6 sm:pb-28 sm:pt-[9vh] ${sidePad}`}
+        className={`mx-auto flex h-full max-w-[1400px] flex-col items-center px-3 pb-[calc(5.5rem+env(safe-area-inset-bottom))] pt-[max(1.25rem,env(safe-area-inset-top))] sm:px-6 sm:pb-28 sm:pt-[9vh] ${sidePad}`}
       >
         <Clock />
 

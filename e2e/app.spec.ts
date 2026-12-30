@@ -812,16 +812,26 @@ test.describe('RoamTab 核心链路', () => {
         bodyScrollH: document.body.scrollHeight,
         bodyClientH: document.body.clientHeight,
         htmlOverflow: getComputedStyle(document.documentElement).overflow,
+        rootPosition: getComputedStyle(document.getElementById('root')!).position,
         gridScroll: (() => {
           const el = document.querySelector('[data-grid-scroll]');
-          return el ? { scrollH: el.scrollHeight, clientH: el.clientHeight, overflowY: getComputedStyle(el).overflowY } : null;
+          return el
+            ? {
+                scrollH: el.scrollHeight,
+                clientH: el.clientHeight,
+                overflowY: getComputedStyle(el).overflowY,
+                scrollbarWidth: getComputedStyle(el).scrollbarWidth,
+              }
+            : null;
         })(),
       }));
       expect(metrics.htmlOverflow).toContain('hidden');
+      expect(metrics.rootPosition).toBe('fixed');
       expect(metrics.docScrollH).toBeLessThanOrEqual(metrics.docClientH);
       expect(metrics.bodyScrollH).toBeLessThanOrEqual(metrics.bodyClientH);
       expect(metrics.gridScroll).not.toBeNull();
       expect(metrics.gridScroll!.scrollH).toBeGreaterThan(metrics.gridScroll!.clientH);
+      expect(metrics.gridScroll!.scrollbarWidth).toBe('none');
       expect(metrics.gridScroll!.overflowY).toBe('auto');
     } finally {
       for (const id of created) await request.delete(`/api/nodes/${id}`);
