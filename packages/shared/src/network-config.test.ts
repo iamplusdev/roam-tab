@@ -5,6 +5,7 @@ import {
   classifyClientIp,
   configuredNetworkBase,
   containerAddress,
+  containerUrls,
   firstConfiguredScope,
   hasNetworkConfig,
   mergeSettings,
@@ -33,23 +34,52 @@ describe('网络配置地址归一化', () => {
 });
 
 describe('用网络配置生成容器访问地址', () => {
-  it('无端口时返回基础地址，有端口时追加且省略默认端口', () => {
+  it('局域网/组网无端口时返回基础地址，有端口时追加且省略默认端口', () => {
     expect(containerAddress('192.168.1.10', 'lan')).toBe('http://192.168.1.10');
     expect(containerAddress('192.168.1.10', 'lan', 8080)).toBe('http://192.168.1.10:8080');
     expect(containerAddress('192.168.1.10', 'lan', 80)).toBe('http://192.168.1.10');
+    expect(containerAddress('100.64.0.5', 'mesh', 8096)).toBe('http://100.64.0.5:8096');
+  });
+
+  it('外网V4/V6 走子域名反代：端口非必填，且不追加或替换容器端口', () => {
     expect(containerAddress('nas.example.com', 'public4', 443)).toBe('https://nas.example.com');
-    expect(containerAddress('nas.example.com', 'public4', 8096)).toBe('https://nas.example.com:8096');
+    expect(containerAddress('nas.example.com', 'public4', 8096)).toBe('https://nas.example.com');
+    expect(containerAddress('https://nas.example.com:5666', 'public4', 8096)).toBe('https://nas.example.com:5666');
+    expect(containerAddress('[240e:3b7::1]', 'public6', 8096)).toBe('https://[240e:3b7::1]');
+    expect(containerAddress('[240e:3b7::1]:3001', 'public6', 8080)).toBe('https://[240e:3b7::1]:3001');
+    expect(containerAddress('v6.example.com', 'public6')).toBe('https://v6.example.com');
   });
 
   it('基础地址已带端口时用容器端口替换，带路径的反代地址原样返回', () => {
     expect(containerAddress('192.168.1.10:5666', 'lan', 8080)).toBe('http://192.168.1.10:8080');
     expect(containerAddress('192.168.1.10:3001', 'lan', 80)).toBe('http://192.168.1.10');
-    expect(containerAddress('[240e:3b7::1]:3001', 'public6', 8080)).toBe('https://[240e:3b7::1]:8080');
     expect(containerAddress('https://nas.example.com:5666/app', 'public4', 8080)).toBe('https://nas.example.com:5666/app');
     expect(containerAddress('https://nas.example.com/app', 'public4', 8080)).toBe('https://nas.example.com/app');
     expect(containerAddress('192.168.1.10:5666', 'lan')).toBe('http://192.168.1.10:5666');
     expect(containerAddress('', 'lan', 8080)).toBe('');
     expect(containerAddress('bad url', 'lan', 8080)).toBe('');
+  });
+
+  it('containerUrls 外网使用子域名反代地址，局域网/组网才使用容器端口', () => {
+    expect(
+      containerUrls(
+        {
+          lan: '192.168.1.10:3001',
+          mesh: '100.64.0.5',
+          public4: 'v4.example.com',
+          public6: 'v6.example.com',
+        },
+        8096,
+      ),
+    ).toEqual({
+      public4: 'https://v4.example.com',
+      public6: 'https://v6.example.com',
+      lan: 'http://192.168.1.10:8096',
+      mesh: 'http://100.64.0.5:8096',
+    });
+    expect(containerUrls({ public4: 'v4.example.com' }, 8096)).toEqual({
+      public4: 'https://v4.example.com',
+    });
   });
 });
 

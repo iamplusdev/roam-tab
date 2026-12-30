@@ -807,14 +807,16 @@ export function hasNetworkConfig(network: Partial<NetworkAddresses> | null | und
 
 /**
  * 用网络配置的基础地址与容器已发布端口生成访问地址：
- * - 基础地址只写主机（或带 RoamTab 自身端口）时，统一使用容器已发布端口；
- * - 基础地址带端口时用容器端口替换（端口为协议默认端口 http 80 / https 443 时省略）；
- * - 基础地址带路径 / 查询 / 锚点（反代场景）时原样返回，由用户继续补充；
+ * - 外网V4 / 外网V6 走子域名反向代理，端口非必填且不自动追加/替换容器端口，配置地址原样返回；
+ * - 局域网 / 组网按容器已发布端口补全或替换（端口为协议默认端口 http 80 / https 443 时省略），
+ *   基础地址带路径 / 查询 / 锚点（反代场景）时原样返回，由用户继续补充；
  * - 未提供端口时只返回基础地址，剩余部分由用户手动补充。
  */
 export function containerAddress(baseRaw: string, scope: NetworkScope, port?: number): string {
   const base = normalizeNetworkBase(baseRaw, scope);
   if (!base) return '';
+  // 外网走子域名反代：配置地址本身就是完整访问入口，不要求也不自动拼接容器端口
+  if (scope === 'public4' || scope === 'public6') return base;
   try {
     const u = new URL(base);
     if ((u.pathname && u.pathname !== '/') || u.search || u.hash) return base;

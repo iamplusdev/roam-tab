@@ -124,7 +124,7 @@ export function DockerDiscovery({ onOpenNetwork }: { onOpenNetwork?: () => void 
             <span>
               固定图标时可选择地址类型（外网 / 局域网 / 组网），自动补全协议并保存；勾选多个容器可批量添加，默认使用
               <span className="font-medium text-slate-600">设置 → 网络配置</span>
-              中填写的地址（未配置时使用当前访问主机）并自动追加已发布端口，可在弹窗中继续补充端口或路径；同一容器重复固定会被跳过。
+              中填写的地址（未配置时使用当前访问主机）：局域网 / 组网自动追加已发布端口，外网V4 / 外网V6 走子域名反代无需端口，可在弹窗中继续补充路径；同一容器重复固定会被跳过。
             </span>
           </span>
           {onOpenNetwork && (

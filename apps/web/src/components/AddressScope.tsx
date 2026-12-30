@@ -7,15 +7,15 @@ export const NETWORK_META: Record<
 > = {
   public4: {
     label: '外网V4',
-    desc: 'IPv4 公网地址或仅解析 IPv4 的域名；未写协议时自动补全 https://',
-    placeholder: 'https://v4.example.com 或 1.2.3.4:8096',
+    desc: 'IPv4 公网地址或子域名反代地址，无需填写端口；未写协议时自动补全 https://',
+    placeholder: 'https://v4.example.com 或 1.2.3.4',
     protocol: 'https://',
     icon: Globe,
   },
   public6: {
     label: '外网V6',
-    desc: 'IPv6 公网地址（需用 [ ] 包裹）或仅解析 IPv6 的域名；自动补全 https://',
-    placeholder: '[240e:3b7:...:1]:8096 或 v6.example.com',
+    desc: 'IPv6 公网地址（需用 [ ] 包裹）或子域名反代地址，无需填写端口；自动补全 https://',
+    placeholder: '[240e:3b7:...:1] 或 v6.example.com',
     protocol: 'https://',
     icon: Globe2,
   },
@@ -143,8 +143,12 @@ export function AddressScopeField({
           {usesConfiguredBase(url, configuredBase) ? (
             <span className="leading-relaxed font-medium text-accent">
               {url.trim() === configuredBase
-                ? '已填入网络配置地址，继续补充端口或路径即可'
-                : '已使用网络配置地址，可继续补充或修改端口 / 路径'}
+                ? scope === 'public4' || scope === 'public6'
+                  ? '已填入子域名反代地址，无需端口，可继续补充路径'
+                  : '已填入网络配置地址，继续补充端口或路径即可'
+                : scope === 'public4' || scope === 'public6'
+                  ? '已使用子域名反代地址，无需端口，可继续补充路径'
+                  : '已使用网络配置地址，可继续补充或修改端口 / 路径'}
             </span>
           ) : (
             <>

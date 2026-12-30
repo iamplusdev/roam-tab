@@ -334,9 +334,9 @@ test.describe('RoamTab 核心链路', () => {
      expect(byId.get('c-jellyfin')?.network).toBe('lan');
   });
 
-  test('网络配置：探测配置地址，批量/自定义添加自动补全基础地址', async ({ page, request }) => {
+  test('网络配置：探测配置地址，外网子域名免端口、批量/自定义添加', async ({ page, request }) => {
     await request.put('/api/settings', {
-      data: { network: { lan: '192.168.50.10', public4: 'v4.example.com' } },
+      data: { network: { lan: '192.168.50.10', public4: 'v4.example.com', public6: 'v6.example.com' } },
     });
     try {
       const probed: string[] = [];
@@ -345,6 +345,10 @@ test.describe('RoamTab 核心链路', () => {
         await route.fulfill({ status: 200, contentType: 'text/plain', body: 'ok' });
       });
       await page.route('https://v4.example.com/**', async (route) => {
+        probed.push(route.request().url());
+        await route.fulfill({ status: 200, contentType: 'text/plain', body: 'ok' });
+      });
+      await page.route('https://v6.example.com/**', async (route) => {
         probed.push(route.request().url());
         await route.fulfill({ status: 200, contentType: 'text/plain', body: 'ok' });
       });
@@ -408,27 +412,30 @@ test.describe('RoamTab 核心链路', () => {
       await expect(page.getByLabel('nextcloud 访问地址')).toHaveValue('http://192.168.50.20:8080');
       await expect(page.getByLabel('jellyfin 访问地址')).toHaveValue('http://192.168.50.20:8096');
 
+      // 外网走子域名反代：端口无需填写，也不自动追加容器已发布端口
       await page.getByRole('button', { name: '外网V4', exact: true }).click();
-      await expect(page.getByLabel('nextcloud 访问地址')).toHaveValue('https://v4.example.com:8080');
-      await expect(page.getByLabel('jellyfin 访问地址')).toHaveValue('https://v4.example.com:8096');
+      await expect(page.getByLabel('nextcloud 访问地址')).toHaveValue('https://v4.example.com');
+      await expect(page.getByLabel('jellyfin 访问地址')).toHaveValue('https://v4.example.com');
 
-      // 自动补全基础地址后手动补充剩余路径，提交并校验网络范围
-      await page.getByLabel('nextcloud 访问地址').fill('https://v4.example.com:8080/nas');
+      // 子域名反代地址后手动补充剩余路径，提交并校验网络范围
+      await page.getByLabel('nextcloud 访问地址').fill('https://v4.example.com/nas');
       await page.getByRole('button', { name: '添加 2 个图标' }).click();
       await expect(page.getByRole('heading', { name: '批量添加为图标' })).toHaveCount(0);
       expect(captured).toHaveLength(2);
       const byId = new Map(captured.map((c) => [c.id, c.body]));
-      expect(byId.get('c-nextcloud')?.url).toBe('https://v4.example.com:8080/nas');
+      expect(byId.get('c-nextcloud')?.url).toBe('https://v4.example.com/nas');
       expect(byId.get('c-nextcloud')?.network).toBe('public4');
-      expect(byId.get('c-jellyfin')?.url).toBe('https://v4.example.com:8096');
-      // 容器扫描添加：按网络配置为四个环境生成默认地址，并自动替换为容器已发布端口
+      expect(byId.get('c-jellyfin')?.url).toBe('https://v4.example.com');
+      // 容器扫描添加：局域网/组网替换为容器端口，外网V4/V6 保持子域名反代地址
       expect(byId.get('c-nextcloud')?.urls).toEqual({
         lan: 'http://192.168.50.20:8080',
-        public4: 'https://v4.example.com:8080/nas',
+        public4: 'https://v4.example.com/nas',
+        public6: 'https://v6.example.com',
       });
       expect(byId.get('c-jellyfin')?.urls).toEqual({
         lan: 'http://192.168.50.20:8096',
-        public4: 'https://v4.example.com:8096',
+        public4: 'https://v4.example.com',
+        public6: 'https://v6.example.com',
       });
 
       // 自定义添加图标：四个网络环境地址默认为空，不预填配置地址；切换范围也不自动填充

@@ -169,7 +169,7 @@ export function PinBatchDialog({ discoveries, onClose }: Props) {
     }
     if (bad.size > 0) {
       setInvalid(bad);
-      setFormError('有容器缺少有效访问地址（未发布端口或地址格式错误），请在下方逐条填写后再添加。');
+      setFormError('有容器访问地址格式错误，请在下方逐条填写后再添加（外网子域名反代无需端口）。');
       return;
     }
     setSaving(true);
@@ -202,8 +202,8 @@ export function PinBatchDialog({ discoveries, onClose }: Props) {
             批量添加为图标
           </h2>
           <p className="mt-1 text-xs leading-relaxed text-slate-500">
-            已选 <span className="font-medium text-slate-700">{rows.length}</span> 个容器 · 固定到当前分组；默认按
-            {hostIsConfigured ? '「网络配置」中的地址' : '宿主机地址'}与已发布端口为各网络环境生成默认地址，可在下方逐条修改。
+            已选 <span className="font-medium text-slate-700">{rows.length}</span> 个容器 · 固定到当前分组；局域网 / 组网按
+            {hostIsConfigured ? '「网络配置」中的地址' : '宿主机地址'}与已发布端口生成，外网V4 / 外网V6 使用子域名反代地址（无需端口），可在下方逐条修改。
           </p>
         </div>
 
@@ -220,7 +220,9 @@ export function PinBatchDialog({ discoveries, onClose }: Props) {
             </label>
             {hostIsConfigured ? (
               <div className="mt-1.5 text-[11px] leading-relaxed text-accent">
-                已按设置 → 网络配置填入主机地址，并自动使用容器已发布端口，可继续补充反代路径
+                {scope === 'public4' || scope === 'public6'
+                  ? '已按设置 → 网络配置填入子域名反代地址，无需端口，可继续补充路径'
+                  : '已按设置 → 网络配置填入主机地址，并自动使用容器已发布端口，可继续补充反代路径'}
               </div>
             ) : configuredBase ? (
               <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] leading-relaxed text-slate-400">
@@ -290,7 +292,7 @@ export function PinBatchDialog({ discoveries, onClose }: Props) {
                   value={r.url}
                   onChange={(e) => changeUrl(r.id, e.target.value)}
                   aria-label={`${r.discovery.name} 访问地址`}
-                  placeholder="请填写访问地址（未发布端口时补充端口或反代路径）"
+                  placeholder="请填写访问地址（外网子域名反代无需端口）"
                   className={`mt-2 ${INPUT} ${isBad ? 'border-red-300 focus:border-red-400 focus:ring-red-100' : ''}`}
                 />
               </div>

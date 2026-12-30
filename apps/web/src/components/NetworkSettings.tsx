@@ -96,7 +96,7 @@ export function NetworkSettings() {
             <span className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-accent" />
             <span>
               <span className="font-medium text-slate-600">添加图标</span>
-              ：固定容器、批量添加时自动使用配置地址与容器已发布端口；自定义添加图标时自动填入基础地址，补充端口或路径即可；已配置的范围会优先显示。
+              ：固定容器、批量添加时，局域网 / 组网使用配置地址与容器已发布端口，外网V4 / 外网V6 直接使用配置的子域名反代地址（不要求也不自动追加端口）；自定义添加图标时四个范围默认留空。
             </span>
           </li>
         </ul>
@@ -188,7 +188,8 @@ export function NetworkSettings() {
           <span>
             支持只填主机名 / IP（自动按范围补全协议：外网默认 https，局域网与组网默认 http），也可填写带端口或路径的反代地址（如
             <code className="mx-1 rounded bg-slate-200/70 px-1 py-0.5 font-mono text-[10px]">https://nas.example.com:5666</code>
-            ）。添加容器时，会使用配置地址的主机与容器已发布端口（配置地址中的端口会被容器端口替换）；仅带路径的反代地址会原样保留，由你手动补充。局域网 / 组网地址请带上 RoamTab
+            ）。外网V4 / 外网V6 推荐使用子域名反代地址（如 <code className="mx-1 rounded bg-slate-200/70 px-1 py-0.5 font-mono text-[10px]">https://v4.example.com</code>
+            ），端口号非必填，添加容器时也不会自动追加或替换容器已发布端口；局域网 / 组网则会使用配置地址的主机与容器已发布端口（配置地址中的端口会被容器端口替换），且局域网 / 组网请带上 RoamTab
             实际监听的端口（如 <code className="mx-1 rounded bg-slate-200/70 px-1 py-0.5 font-mono text-[10px]">192.168.1.10:3001</code>
             ），以便网络检测与延迟比较。网络检测会结合服务端观测到的客户端 IP（同一网段 / 组网 / 公网）与地址探测结果判断，即使页面通过 HTTPS
             打开、浏览器阻止探测 http:// 地址也能识别当前网络；若经过反向代理，请保留 X-Forwarded-For / X-Real-IP 头。
