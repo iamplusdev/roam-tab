@@ -8,6 +8,7 @@ import type {
   NetworkScope,
   NodeUrls,
 } from '@roamtab/shared';
+import type { CityResult, WeatherData } from './weather';
 
 export interface ScanResult {
   ok: boolean;
@@ -257,6 +258,10 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(input),
     }),
+  getWeather: (lat: number, lon: number) =>
+    request<WeatherData>(`/widgets/weather?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`),
+  searchCities: (q: string) =>
+    request<{ cities: CityResult[] }>(`/widgets/cities?q=${encodeURIComponent(q)}`),
   uploadWallpaper: (input: { filename?: string; mime: string; data: string }) =>
     request<{ ref: string; mime: string; size: number; url: string }>('/wallpapers', {
       method: 'POST',

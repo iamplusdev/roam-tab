@@ -16,7 +16,9 @@ export const nodeCreateBody = {
   required: ['name', 'type'],
   properties: {
     name: { type: 'string' as const, minLength: 1, maxLength: 200 },
-    type: { enum: ['link', 'folder'] },
+    type: { enum: ['link', 'folder', 'widget'] },
+    widgetType: { type: ['string', 'null'] as const, enum: ['weather', 'calendar', null] },
+    widgetConfig: { type: ['object', 'null'] as const },
     url: text,
     network: nullableScope,
     urls: { type: ['object', 'null'] as const },
@@ -35,7 +37,9 @@ export const nodePatchBody = {
   type: 'object' as const,
   properties: {
     name: { type: 'string' as const, minLength: 1, maxLength: 200 },
-    type: { enum: ['link', 'folder'] },
+    type: { enum: ['link', 'folder', 'widget'] },
+    widgetType: { type: ['string', 'null'] as const, enum: ['weather', 'calendar', null] },
+    widgetConfig: { type: ['object', 'null'] as const },
     url: text,
     network: nullableScope,
     urls: { type: ['object', 'null'] as const },

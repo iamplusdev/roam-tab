@@ -9,7 +9,7 @@ import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 export const nodes = sqliteTable('nodes', {
   id: text('id').primaryKey(),
   ownerId: text('owner_id').notNull().default('local'),
-  type: text('type', { enum: ['link', 'folder'] }).notNull(),
+  type: text('type', { enum: ['link', 'folder', 'widget'] }).notNull(),
   parentId: text('parent_id'),
   orderIndex: integer('order_index').notNull().default(0),
   name: text('name').notNull(),
@@ -27,6 +27,10 @@ export const nodes = sqliteTable('nodes', {
 
   // folder 专有
   isExpanded: integer('is_expanded', { mode: 'boolean' }).default(true),
+
+  // widget 专有
+  widgetType: text('widget_type', { enum: ['weather', 'calendar'] }),
+  widgetConfigJson: text('widget_config_json'),
 
   // HLC
   hlcP: integer('hlc_p').notNull(),

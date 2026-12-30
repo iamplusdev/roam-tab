@@ -15,6 +15,7 @@
     "@dnd-kit/utilities": "^3.2.2",
     "@roamtab/shared": "workspace:*",
     "lucide-react": "^0.468.0",
+    "lunar-javascript": "^1.8.2",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "simple-icons": "^16.41.0",

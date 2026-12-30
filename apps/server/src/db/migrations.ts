@@ -302,4 +302,50 @@ CREATE TABLE IF NOT EXISTS wallpaper_files (
 );
 `,
   },
+  {
+    // 小组件节点：重建 nodes 表以扩展 type 约束，并保存 widget_type / widget_config_json
+    version: '0011_widget_nodes',
+    sql: `
+CREATE TABLE nodes_v2 (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL DEFAULT 'local',
+  type TEXT NOT NULL CHECK (type IN ('link', 'folder', 'widget')),
+  parent_id TEXT,
+  order_index INTEGER NOT NULL DEFAULT 0,
+  name TEXT NOT NULL,
+  url TEXT,
+  network TEXT,
+  urls_json TEXT,
+  icon_type TEXT CHECK (icon_type IN ('favicon', 'builtin', 'upload')),
+  icon_url TEXT,
+  icon_name TEXT,
+  icon_ref TEXT,
+  is_expanded INTEGER DEFAULT 1,
+  widget_type TEXT CHECK (widget_type IN ('weather', 'calendar')),
+  widget_config_json TEXT,
+  hlc_p INTEGER NOT NULL,
+  hlc_c INTEGER NOT NULL,
+  hlc_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0,
+  deleted_at INTEGER,
+  group_id TEXT
+);
+INSERT INTO nodes_v2 (
+  id, owner_id, type, parent_id, order_index, name, url, network, urls_json,
+  icon_type, icon_url, icon_name, icon_ref, is_expanded,
+  hlc_p, hlc_c, hlc_id, created_at, deleted, deleted_at, group_id
+)
+SELECT
+  id, owner_id, type, parent_id, order_index, name, url, network, urls_json,
+  icon_type, icon_url, icon_name, icon_ref, is_expanded,
+  hlc_p, hlc_c, hlc_id, created_at, deleted, deleted_at, group_id
+FROM nodes;
+DROP TABLE nodes;
+ALTER TABLE nodes_v2 RENAME TO nodes;
+CREATE INDEX IF NOT EXISTS idx_nodes_parent ON nodes(parent_id);
+CREATE INDEX IF NOT EXISTS idx_nodes_order ON nodes(parent_id, order_index);
+CREATE INDEX IF NOT EXISTS idx_nodes_owner ON nodes(owner_id);
+`,
+  },
 ];

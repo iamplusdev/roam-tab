@@ -863,4 +863,148 @@ test.describe('RoamTab 核心链路', () => {
       for (const id of created) await request.delete(`/api/nodes/${id}`);
     }
   });
+
+  test('悬浮图标：顶部放大不被网格滚动容器裁切', async ({ page }) => {
+    await page.goto('/');
+    const tile = page.locator('[data-tile]').first();
+    await expect(tile).toBeVisible();
+    const box = await tile.boundingBox();
+    if (box) await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.waitForTimeout(300);
+    const metrics = await page.evaluate(() => {
+      const grid = document.querySelector('[data-grid-scroll]')!;
+      const icon = document.querySelector('[data-icon-box]')!;
+      return {
+        gridTop: grid.getBoundingClientRect().top,
+        iconTop: icon.getBoundingClientRect().top,
+        transform: getComputedStyle(icon).transform,
+      };
+    });
+    expect(metrics.iconTop).toBeGreaterThanOrEqual(metrics.gridTop);
+    expect(metrics.transform).not.toBe('none');
+  });
+
+  test('天气组件：Open-Meteo 数据展示、1×1/2×2/4×2 切换与详情', async ({ page, request }) => {
+    const weather = {
+      updatedAt: Date.now(),
+      timezone: 'Asia/Shanghai',
+      current: {
+        time: '2026-12-30T10:00',
+        temperature: 3,
+        apparentTemperature: 1,
+        humidity: 70,
+        precipitation: 0,
+        weatherCode: 45,
+        cloudCover: 80,
+        pressure: 1011,
+        windSpeed: 8,
+        windDirection: 20,
+        isDay: true,
+        aqi: 132,
+        pm25: 95,
+      },
+      hourly: Array.from({ length: 24 }, (_, i) => ({
+        time: `2026-12-30T${String(i).padStart(2, '0')}:00`,
+        temperature: 3 + (i % 5),
+        weatherCode: 45,
+        precipitationProbability: 0,
+      })),
+      daily: Array.from({ length: 7 }, (_, i) => {
+        const d = new Date(2026, 11, 30 + i);
+        return {
+        date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`,
+        weatherCode: i % 2 === 0 ? 2 : 3,
+        max: 9 - i,
+        min: -5 + i,
+        sunrise: '2026-12-30T07:28',
+        sunset: '2026-12-30T17:23',
+        precipitationSum: 0,
+        windSpeedMax: 12,
+        };
+      }),
+    };
+    await page.route('**/api/widgets/weather**', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(weather) }),
+    );
+    await page.route('**/api/widgets/cities**', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ cities: [{ name: '临颍', admin1: '河南省', country: '中国', latitude: 33.8, longitude: 113.9 }] }),
+      }),
+    );
+
+    const res = await request.post('/api/nodes', {
+      data: {
+        name: '天气',
+        type: 'widget',
+        widgetType: 'weather',
+        widgetConfig: { size: '1x1', city: '临颍', latitude: 33.8, longitude: 113.9 },
+      },
+    });
+    const id = ((await res.json()) as { id: string }).id;
+    try {
+      await page.goto('/');
+      await expect(page.locator('[data-widget="weather"][data-widget-size="1x1"]')).toContainText('临颍');
+      await expect(page.locator('[data-widget="weather"][data-widget-size="1x1"]')).toContainText('3°');
+
+      await page.locator(`[data-tile="${id}"]`).click({ button: 'right' });
+      await page.getByRole('menuitem', { name: '2×2' }).click();
+      const card2 = page.locator('[data-widget="weather"][data-widget-size="2x2"]');
+      await expect(card2).toBeVisible();
+      await expect(card2).toContainText('AQI 轻度污染/132');
+      await expect(card2).toContainText('最高9° 最低-5°');
+
+      await page.locator(`[data-tile="${id}"]`).click({ button: 'right' });
+      await page.getByRole('menuitem', { name: '4×2' }).click();
+      const card4 = page.locator('[data-widget="weather"][data-widget-size="4x2"]');
+      await expect(card4).toBeVisible();
+      await expect(card4).toContainText('明天');
+
+      await page.locator(`[data-tile="${id}"]`).click();
+      const detail = page.getByRole('dialog', { name: /临颍/ });
+      await expect(detail).toBeVisible();
+      await expect(detail).toContainText('逐小时');
+      await expect(detail).toContainText('7日天气预报');
+      await expect(detail).toContainText('湿度 70%');
+      await detail.getByRole('button', { name: /切换城市/ }).click();
+      await detail.getByLabel('搜索城市').fill('临');
+      await expect(detail.getByRole('button', { name: /河南省/ })).toBeVisible();
+    } finally {
+      await request.delete(`/api/nodes/${id}`);
+    }
+  });
+
+  test('日历组件：公历农历干支、法定节假日调休与黄历详情', async ({ page, request }) => {
+    const res = await request.post('/api/nodes', {
+      data: { name: '日历', type: 'widget', widgetType: 'calendar', widgetConfig: { size: '2x2' } },
+    });
+    const id = ((await res.json()) as { id: string }).id;
+    try {
+      await page.goto('/');
+      await expect(page.locator('[data-widget="calendar"][data-widget-size="2x2"]')).toContainText(/第\d+天 第\d+周/);
+      await expect(page.locator('[data-widget="calendar"][data-widget-size="2x2"]')).toContainText(/十一月|腊月|正月|月/);
+
+      await page.locator(`[data-tile="${id}"]`).click({ button: 'right' });
+      await page.getByRole('menuitem', { name: '4×2' }).click();
+      await expect(page.locator('[data-widget="calendar"][data-widget-size="4x2"]')).toBeVisible();
+      await expect(page.locator('[data-widget="calendar"][data-widget-size="4x2"]')).toContainText('一');
+
+      await page.locator(`[data-tile="${id}"]`).click();
+      const detail = page.getByRole('dialog', { name: '日历' });
+      await expect(detail).toBeVisible();
+      await expect(detail).toContainText('生肖');
+      await expect(detail).toContainText('星座');
+      await expect(detail).toContainText('宜');
+      await expect(detail).toContainText('忌');
+      await expect(detail).toContainText('月相');
+      await expect(detail).toContainText('物候');
+      await detail.getByRole('button', { name: '全年放假安排' }).click();
+      await expect(detail).toContainText('法定节假日与调休安排');
+      await expect(detail).toContainText('休 02-15 ~ 02-23');
+      await expect(detail).toContainText('班 02-14、02-28');
+    } finally {
+      await request.delete(`/api/nodes/${id}`);
+    }
+  });
 });

@@ -6,6 +6,7 @@ import type { SecretStore } from '../services/secret-store.js';
 import type { IconService } from '../services/icon-service.js';
 import type { IconFetchService } from '../services/icon-fetch-service.js';
 import type { WallpaperService } from '../services/wallpaper-service.js';
+import type { WeatherService } from '../services/weather-service.js';
 import type { RealtimeBus } from '../realtime.js';
 import {
   settingsBody, nodeCreateBody, nodePatchBody, reorderBody, groupBody, groupIdBody, importBody, pinBody, iconUploadBody, iconFetchBody, wallpaperUploadBody,
@@ -43,6 +44,7 @@ export interface ApiOptions {
   iconService: IconService;
   iconFetchService: IconFetchService;
   wallpaperService: WallpaperService;
+  weatherService: WeatherService;
   events: RealtimeBus;
   basePath: string;
 }
@@ -62,7 +64,7 @@ function mergeSettingsCompat(current: Settings, rawPatch: unknown): Settings {
 
 export async function registerApi(app: FastifyInstance, opts: ApiOptions) {
   const {
-    db, accounts, nodeServiceFor, scanService, syncFor, secrets, iconService, iconFetchService, wallpaperService, events, basePath,
+    db, accounts, nodeServiceFor, scanService, syncFor, secrets, iconService, iconFetchService, wallpaperService, weatherService, events, basePath,
   } = opts;
   const prefix = `${basePath}/api`.replace(/\/+/g, '/');
 
@@ -226,7 +228,7 @@ export async function registerApi(app: FastifyInstance, opts: ApiOptions) {
         skipped++;
         continue;
       }
-      if (node.type !== 'link' && node.type !== 'folder') {
+      if (node.type !== 'link' && node.type !== 'folder' && node.type !== 'widget') {
         skipped++;
         continue;
       }
@@ -460,5 +462,21 @@ export async function registerApi(app: FastifyInstance, opts: ApiOptions) {
     reply.header('Cache-Control', 'private, max-age=31536000, immutable');
     reply.type(found.mime);
     return reply.send(found.body);
+  });
+
+  // ---------- 小组件：Open-Meteo 天气与城市搜索（服务端代理 + 缓存） ----------
+  app.get(`${prefix}/widgets/weather`, async (request, reply) => {
+    const { lat, lon } = request.query as { lat?: string; lon?: string };
+    const latitude = Number(lat);
+    const longitude = Number(lon);
+    if (lat === undefined || lon === undefined || !Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+      return reply.code(400).send({ error: '请提供合法的经纬度 lat 与 lon' });
+    }
+    return weatherService.getWeather(latitude, longitude);
+  });
+
+  app.get(`${prefix}/widgets/cities`, async (request) => {
+    const { q } = request.query as { q?: string };
+    return { cities: await weatherService.searchCities(q ?? '') };
   });
 }

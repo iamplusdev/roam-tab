@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import {
+  CalendarDays,
   Check,
   ChevronDown,
+  Cloud,
   Compass,
   ExternalLink,
+  LayoutGrid,
   Loader2,
   PencilLine,
   Plus,
@@ -12,7 +15,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { DEFAULT_GROUP_ID, detectNetworkScope, type IconGroup } from '@roamtab/shared';
+import { DEFAULT_GROUP_ID, detectNetworkScope, type IconGroup, type WidgetType } from '@roamtab/shared';
 import { useAppStore } from '../store/useAppStore';
 import { Modal } from './Modal';
 import { BuiltinIcon } from './BuiltinIcon';
@@ -30,6 +33,8 @@ interface Props {
   onClose: () => void;
   /** 切到「自定义图标」（手动填写名称、地址与图标） */
   onCustom: () => void;
+  /** 添加天气 / 日历小组件 */
+  onAddWidget: (kind: WidgetType) => void;
 }
 
 /** 比较站点是否已添加：忽略协议、www 前缀与末尾斜杠 */
@@ -76,7 +81,12 @@ function GroupSelect({ groups, value, onChange }: GroupSelectProps) {
   );
 }
 
-export function AddIconDialog({ open, onClose, onCustom }: Props) {
+const WIDGET_CARDS: Array<{ kind: WidgetType; name: string; desc: string }> = [
+  { kind: 'weather', name: '天气', desc: 'Open-Meteo 实时天气、空气质量、逐小时与 7 日预报，可切换城市' },
+  { kind: 'calendar', name: '日历', desc: '公历、农历、干支生肖、节假日调休、节气与黄历宜忌详情' },
+];
+
+export function AddIconDialog({ open, onClose, onCustom, onAddWidget }: Props) {
   const nodes = useAppStore((s) => s.nodes);
   const addNode = useAppStore((s) => s.addNode);
   const clearError = useAppStore((s) => s.clearError);
@@ -85,6 +95,7 @@ export function AddIconDialog({ open, onClose, onCustom }: Props) {
 
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<SiteCategory>('热门');
+  const [section, setSection] = useState<'sites' | 'widgets'>('sites');
   const [targetGroupId, setTargetGroupId] = useState(activeGroupId || DEFAULT_GROUP_ID);
   const [pending, setPending] = useState<Set<string>>(() => new Set());
   const [status, setStatus] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
@@ -114,6 +125,7 @@ export function AddIconDialog({ open, onClose, onCustom }: Props) {
     if (!open) return;
     setQuery('');
     setCategory('热门');
+    setSection('sites');
     setTargetGroupId(activeGroupId || DEFAULT_GROUP_ID);
     setPending(new Set());
     setStatus(null);
@@ -258,11 +270,25 @@ export function AddIconDialog({ open, onClose, onCustom }: Props) {
           <div className="flex min-w-[170px] flex-1 gap-1 rounded-full bg-white/55 p-1 ring-1 ring-white/75">
             <button
               type="button"
-              aria-current="page"
-              className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-full bg-white text-[12px] font-medium text-accent shadow-sm"
+              aria-current={section === 'sites' ? 'page' : undefined}
+              onClick={() => setSection('sites')}
+              className={`flex h-8 flex-1 items-center justify-center gap-1.5 rounded-full text-[12px] font-medium transition ${
+                section === 'sites' ? 'bg-white text-accent shadow-sm' : 'text-slate-600 active:bg-white/60'
+              }`}
             >
               <Compass size={14} strokeWidth={2.1} />
               网址导航
+            </button>
+            <button
+              type="button"
+              aria-current={section === 'widgets' ? 'page' : undefined}
+              onClick={() => setSection('widgets')}
+              className={`flex h-8 flex-1 items-center justify-center gap-1.5 rounded-full text-[12px] font-medium transition ${
+                section === 'widgets' ? 'bg-white text-accent shadow-sm' : 'text-slate-600 active:bg-white/60'
+              }`}
+            >
+              <LayoutGrid size={14} strokeWidth={2} />
+              小组件
             </button>
             <button
               type="button"
@@ -270,7 +296,7 @@ export function AddIconDialog({ open, onClose, onCustom }: Props) {
               className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-full text-[12px] font-medium text-slate-600 transition active:bg-white/60"
             >
               <PencilLine size={14} strokeWidth={1.9} />
-              自定义图标
+              自定义
             </button>
           </div>
           <GroupSelect groups={groups} value={effectiveTargetGroupId} onChange={setTargetGroupId} />
@@ -282,11 +308,29 @@ export function AddIconDialog({ open, onClose, onCustom }: Props) {
         <aside className="hidden w-[126px] shrink-0 flex-col gap-1 pr-2 sm:flex">
           <button
             type="button"
-            aria-current="page"
-            className="flex h-10 items-center gap-2 rounded-xl bg-white px-3 text-[13px] font-medium text-accent shadow-[0_4px_14px_-8px_rgba(15,23,42,0.35)] ring-1 ring-white"
+            aria-current={section === 'sites' ? 'page' : undefined}
+            onClick={() => setSection('sites')}
+            className={`flex h-10 items-center gap-2 rounded-xl px-3 text-[13px] font-medium transition ${
+              section === 'sites'
+                ? 'bg-white text-accent shadow-[0_4px_14px_-8px_rgba(15,23,42,0.35)] ring-1 ring-white'
+                : 'text-slate-600 hover:bg-white/65 hover:text-slate-900'
+            }`}
           >
             <Compass size={16} strokeWidth={2.1} />
             网址导航
+          </button>
+          <button
+            type="button"
+            aria-current={section === 'widgets' ? 'page' : undefined}
+            onClick={() => setSection('widgets')}
+            className={`flex h-10 items-center gap-2 rounded-xl px-3 text-[13px] font-medium transition ${
+              section === 'widgets'
+                ? 'bg-white text-accent shadow-[0_4px_14px_-8px_rgba(15,23,42,0.35)] ring-1 ring-white'
+                : 'text-slate-600 hover:bg-white/65 hover:text-slate-900'
+            }`}
+          >
+            <LayoutGrid size={16} strokeWidth={2} />
+            小组件
           </button>
           <button
             type="button"
@@ -307,7 +351,7 @@ export function AddIconDialog({ open, onClose, onCustom }: Props) {
 
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
           {/* 分类标签条：横向滚动，隐藏滚动条；搜索时跨分类检索，收起标签 */}
-          {!isSearching && (
+          {!isSearching && section === 'sites' && (
             <div className="hide-scrollbar flex shrink-0 gap-1.5 overflow-x-auto px-3 pb-2.5 sm:gap-1 sm:px-0">
               {SITE_CATEGORIES.map((cat) => {
                 const active = category === cat;
@@ -342,7 +386,45 @@ export function AddIconDialog({ open, onClose, onCustom }: Props) {
               </p>
             )}
 
-            {shownSites.length === 0 ? (
+            {section === 'widgets' && !isSearching ? (
+              <div className="grid grid-cols-1 gap-3 pb-2 min-[560px]:grid-cols-2">
+                {WIDGET_CARDS.map((card) => (
+                  <article
+                    key={card.kind}
+                    className="flex min-h-[156px] flex-col rounded-[20px] border border-white/80 bg-white/70 p-4 shadow-[0_6px_20px_-16px_rgba(15,23,42,0.4)] backdrop-blur-xl transition hover:-translate-y-0.5 hover:bg-white/95"
+                  >
+                    <div className="flex items-start gap-3">
+                      <span
+                        className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px] text-white shadow-sm ${
+                          card.kind === 'weather' ? 'bg-[#5d7c92]' : 'bg-[#f45b5b]'
+                        }`}
+                      >
+                        {card.kind === 'weather' ? <Cloud size={24} /> : <CalendarDays size={24} />}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <h3 className="text-[15px] font-semibold text-slate-800">{card.name}组件</h3>
+                        <p className="mt-1 text-[12px] leading-[1.55] text-slate-500">{card.desc}</p>
+                        <p className="mt-1.5 text-[11px] text-slate-400">支持 1×1 / 2×2 / 4×2，添加后右键可随时调整尺寸</p>
+                      </div>
+                    </div>
+                    <div className="mt-auto flex justify-end pt-3">
+                      <button
+                        type="button"
+                        data-add-widget={card.kind}
+                        onClick={() => {
+                          onAddWidget(card.kind);
+                          onClose();
+                        }}
+                        className="inline-flex h-8 items-center gap-1 rounded-full bg-accent px-4 text-xs font-medium text-white shadow-[0_6px_14px_-8px_var(--accent)] transition hover:brightness-110 active:scale-95"
+                      >
+                        <Plus size={14} strokeWidth={2.2} />
+                        添加{card.name}组件
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            ) : shownSites.length === 0 ? (
               <div className="flex flex-col items-center justify-center rounded-[22px] border border-dashed border-slate-300/80 bg-white/40 px-6 py-14 text-center">
                 <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/85 text-slate-400 shadow-sm">
                   <SearchX size={26} strokeWidth={1.7} />

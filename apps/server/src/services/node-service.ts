@@ -5,13 +5,17 @@ import { nodes, tombstones, folderOrders, opQueue } from '../db/schema.js';
 import { HlcGenerator } from '../hlc.js';
 import { HttpError } from '../http-error.js';
 import {
+  isWidgetType,
   normalizeNetworkScope,
   normalizeNodeUrls,
+  normalizeWidgetConfig,
   withPrimaryUrl,
   NETWORK_SCOPES,
   type Node,
   type NetworkScope,
   type NodeUrls,
+  type WidgetConfig,
+  type WidgetType,
 } from '@roamtab/shared';
 
 type Executor = Pick<BetterSQLite3Database<typeof import('../db/schema.js')>, 'insert' | 'update' | 'delete' | 'select'>;
@@ -26,6 +30,15 @@ function parseUrls(raw: string | null): NodeUrls | undefined {
   if (!raw) return undefined;
   try {
     return normalizeNodeUrls(JSON.parse(raw));
+  } catch {
+    return undefined;
+  }
+}
+
+function parseWidgetConfig(raw: string | null): WidgetConfig | undefined {
+  if (!raw) return undefined;
+  try {
+    return normalizeWidgetConfig(JSON.parse(raw));
   } catch {
     return undefined;
   }
@@ -47,6 +60,8 @@ function rowToNode(row: typeof nodes.$inferSelect): Node {
     iconName: row.iconName ?? undefined,
     iconRef: row.iconRef ?? undefined,
     isExpanded: row.isExpanded ?? undefined,
+    widgetType: row.widgetType ?? undefined,
+    widgetConfig: parseWidgetConfig(row.widgetConfigJson),
     hlc: { p: row.hlcP, c: row.hlcC, id: row.hlcId },
     createdAt: row.createdAt,
     deleted: row.deleted,
@@ -93,8 +108,15 @@ export class NodeService {
   }
 
   create(input: Partial<Node> & { name: string; type: Node['type'] }): Node {
-    if (!input || (input.type !== 'link' && input.type !== 'folder')) {
-      throw new HttpError(400, 'type 必须为 link 或 folder');
+    if (!input || (input.type !== 'link' && input.type !== 'folder' && input.type !== 'widget')) {
+      throw new HttpError(400, 'type 必须为 link、folder 或 widget');
+    }
+    let widgetType: WidgetType | undefined;
+    let widgetConfig: WidgetConfig | undefined;
+    if (input.type === 'widget') {
+      if (!isWidgetType(input.widgetType)) throw new HttpError(400, 'widgetType 必须为 weather 或 calendar');
+      widgetType = input.widgetType;
+      widgetConfig = normalizeWidgetConfig(input.widgetConfig);
     }
     if (typeof input.name !== 'string' || !input.name.trim()) {
       throw new HttpError(400, 'name 不能为空');
@@ -160,6 +182,8 @@ export class NodeService {
       iconName: input.iconName,
       iconRef: input.iconRef,
       isExpanded: input.isExpanded ?? true,
+      widgetType,
+      widgetConfig,
       hlc,
       createdAt: input.createdAt ?? Date.now(),
     };
@@ -182,6 +206,8 @@ export class NodeService {
         iconName: node.iconName ?? null,
         iconRef: node.iconRef ?? null,
         isExpanded: node.isExpanded ?? true,
+        widgetType: node.widgetType ?? null,
+        widgetConfigJson: node.widgetConfig ? JSON.stringify(node.widgetConfig) : null,
         hlcP: hlc.p,
         hlcC: hlc.c,
         hlcId: hlc.id,
@@ -199,7 +225,23 @@ export class NodeService {
     if (!existing || existing.deleted) return null;
 
     const type = (patch.type ?? existing.type) as Node['type'];
-    if (type !== 'link' && type !== 'folder') throw new HttpError(400, 'type 必须为 link 或 folder');
+    if (type !== 'link' && type !== 'folder' && type !== 'widget') {
+      throw new HttpError(400, 'type 必须为 link、folder 或 widget');
+    }
+    let widgetType: WidgetType | undefined;
+    let widgetConfig: WidgetConfig | undefined;
+    if (type === 'widget') {
+      const nextType = patch.widgetType === undefined ? existing.widgetType : patch.widgetType;
+      if (!isWidgetType(nextType)) throw new HttpError(400, 'widgetType 必须为 weather 或 calendar');
+      widgetType = nextType;
+      const configPatch = (patch as { widgetConfig?: unknown }).widgetConfig;
+      widgetConfig =
+        configPatch === undefined
+          ? existing.widgetConfig
+          : configPatch === null
+            ? undefined
+            : normalizeWidgetConfig(configPatch);
+    }
 
     const name = patch.name !== undefined ? patch.name : existing.name;
     if (typeof name !== 'string' || !name.trim()) throw new HttpError(400, 'name 不能为空');
@@ -266,7 +308,7 @@ export class NodeService {
 
     const nextUrl = clearable(existing.url, patch.url);
     // 地址表以主地址为准补全；文件夹不保留地址
-    const nextUrls = type === 'folder' ? undefined : withPrimaryUrl(urls, nextUrl, network);
+    const nextUrls = type === 'folder' || type === 'widget' ? undefined : withPrimaryUrl(urls, nextUrl, network);
 
     const hlc = this.hlc.now();
     const merged: Node = {
@@ -284,6 +326,8 @@ export class NodeService {
       iconName: clearable(existing.iconName, patch.iconName),
       iconRef: clearable(existing.iconRef, patch.iconRef),
       isExpanded: patch.isExpanded === undefined ? existing.isExpanded : Boolean(patch.isExpanded),
+      widgetType,
+      widgetConfig,
       hlc,
     };
 
@@ -303,6 +347,8 @@ export class NodeService {
           iconName: merged.iconName ?? null,
           iconRef: merged.iconRef ?? null,
           isExpanded: merged.isExpanded ?? true,
+          widgetType: merged.widgetType ?? null,
+          widgetConfigJson: merged.widgetConfig ? JSON.stringify(merged.widgetConfig) : null,
           hlcP: hlc.p,
           hlcC: hlc.c,
           hlcId: hlc.id,
@@ -680,7 +726,7 @@ export class NodeService {
     const valid = new Map<string, Node>();
     for (const raw of snapshotNodes) {
       if (!raw || typeof raw.id !== 'string' || !raw.id) continue;
-      if (raw.type !== 'link' && raw.type !== 'folder') continue;
+      if (raw.type !== 'link' && raw.type !== 'folder' && raw.type !== 'widget') continue;
       if (typeof raw.name !== 'string' || !raw.name.trim()) continue;
       const rawGroupId = (raw as { groupId?: unknown }).groupId;
       const restoredUrl = typeof raw.url === 'string' && raw.url.trim() ? raw.url : undefined;
@@ -694,6 +740,8 @@ export class NodeService {
         url: restoredUrl,
         network: restoredNetwork,
         urls: withPrimaryUrl(normalizeNodeUrls((raw as { urls?: unknown }).urls), restoredUrl, restoredNetwork),
+        widgetType: isWidgetType(raw.widgetType) ? raw.widgetType : undefined,
+        widgetConfig: normalizeWidgetConfig(raw.widgetConfig),
         createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : Date.now(),
       });
     }

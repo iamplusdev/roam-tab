@@ -10,8 +10,45 @@ export interface HLC {
   id: string;
 }
 
-export type NodeType = 'link' | 'folder';
+export type NodeType = 'link' | 'folder' | 'widget';
 export type IconType = 'favicon' | 'builtin' | 'upload';
+/** 小组件类型：天气（Open-Meteo）/ 日历（公历农历干支黄历） */
+export type WidgetType = 'weather' | 'calendar';
+/** 小组件尺寸：1×1、2×2、4×2（单位：网格列 × 网格行） */
+export type WidgetSize = '1x1' | '2x2' | '4x2';
+export const WIDGET_SIZES: WidgetSize[] = ['1x1', '2x2', '4x2'];
+export const WIDGET_SIZE_SPAN: Record<WidgetSize, { cols: number; rows: number }> = {
+  '1x1': { cols: 1, rows: 1 },
+  '2x2': { cols: 2, rows: 2 },
+  '4x2': { cols: 4, rows: 2 },
+};
+export interface WidgetConfig {
+  size?: WidgetSize;
+  /** 天气城市名称（默认北京，可由城市搜索切换） */
+  city?: string;
+  latitude?: number;
+  longitude?: number;
+}
+
+export function isWidgetType(value: unknown): value is WidgetType {
+  return value === 'weather' || value === 'calendar';
+}
+
+/** 规范化组件配置：仅保留合法尺寸、城市名与经纬度 */
+export function normalizeWidgetConfig(raw: unknown): WidgetConfig | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const out: WidgetConfig = {};
+  if (WIDGET_SIZES.includes(obj.size as WidgetSize)) out.size = obj.size as WidgetSize;
+  if (typeof obj.city === 'string' && obj.city.trim()) out.city = obj.city.trim().slice(0, 60);
+  if (typeof obj.latitude === 'number' && Number.isFinite(obj.latitude) && Math.abs(obj.latitude) <= 90) {
+    out.latitude = obj.latitude;
+  }
+  if (typeof obj.longitude === 'number' && Number.isFinite(obj.longitude) && Math.abs(obj.longitude) <= 180) {
+    out.longitude = obj.longitude;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
 /** 链接地址的网络范围：外网IPv4 / 外网IPv6 / 局域网 / 组网（Tailscale、ZeroTier 等） */
 export type NetworkScope = 'public4' | 'public6' | 'lan' | 'mesh';
 /** 旧版通用的“外网”范围：仅用于兼容历史数据与旧客户端，读取时按地址归类为 public4 / public6 */
@@ -61,6 +98,10 @@ export interface Node {
 
   // folder 专有
   isExpanded?: boolean;
+
+  // widget 专有
+  widgetType?: WidgetType;
+  widgetConfig?: WidgetConfig;
 
   // 同步与生命周期
   hlc: HLC;

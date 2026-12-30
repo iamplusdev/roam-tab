@@ -20,7 +20,14 @@ import {
 } from '@dnd-kit/core';
 import { SortableContext, rectSortingStrategy, arrayMove, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { Move, Plus } from 'lucide-react';
-import { DEFAULT_GROUP_ID, pickNodeAddress, type IconGroup, type Node } from '@roamtab/shared';
+import {
+  DEFAULT_GROUP_ID,
+  pickNodeAddress,
+  type IconGroup,
+  type Node,
+  type WidgetSize,
+  type WidgetType,
+} from '@roamtab/shared';
 import { useAppStore } from '../store/useAppStore';
 import { useCurrentNetworkScope, useNetworkReachability } from '../lib/network-env';
 import { SortableTile, TileContent, type TileDropState } from './SortableTile';
@@ -33,6 +40,16 @@ import { buildGridSlots, gridSlotAtPoint, gridCellRect } from '../lib/grid-slots
 import { useGridColumns } from '../lib/useGridColumns';
 import { BlankMenu } from './BlankMenu';
 import { getIconGridMetrics, MAX_GRID_COLUMNS } from '../lib/icon-grid';
+import { WidgetTile } from './widgets/WidgetTile';
+import { WidgetContextMenu } from './widgets/WidgetContextMenu';
+
+// 详情弹窗按需加载（日历详情含黄历算法库，不进入首屏主包）
+const WeatherDetailDialog = lazy(() =>
+  import('./widgets/WeatherDetailDialog').then((m) => ({ default: m.WeatherDetailDialog })),
+);
+const CalendarDetailDialog = lazy(() =>
+  import('./widgets/CalendarDetailDialog').then((m) => ({ default: m.CalendarDetailDialog })),
+);
 
 // 网址导航目录（约 31KB 站点数据）与编辑弹窗只在用户打开时加载，不占首屏
 const AddIconDialog = lazy(() =>
@@ -137,6 +154,7 @@ interface RootGridProps {
   isList: boolean;
   /** 当前需要渲染的格子数量（含“添加图标”），不足一整行时网格整体居中 */
   slotCount: number;
+  hasWidgets: boolean;
   outerClassName: string;
   outerStyle?: React.CSSProperties;
   onContextMenu: (e: React.MouseEvent) => void;
@@ -155,6 +173,7 @@ function RootGrid({
   rowH,
   isList,
   slotCount,
+  hasWidgets,
   outerClassName,
   outerStyle,
   onContextMenu,
@@ -189,6 +208,7 @@ function RootGrid({
           columnGap: colGap,
           rowGap,
           gridAutoRows: `${rowH}px`,
+          gridAutoFlow: hasWidgets ? 'row dense' : undefined,
           minHeight: isList ? undefined : 'max(200px, calc(100dvh - 420px))',
         }}
       >
@@ -199,8 +219,9 @@ function RootGrid({
 }
 
 export function IconGrid() {
-  const { nodes, removeNode, reorderNodes, groupNodes, moveNodeToGroup, ungroupFolder, saveSettings } =
-    useAppStore();
+  const {
+    nodes, removeNode, reorderNodes, groupNodes, moveNodeToGroup, ungroupFolder, saveSettings, addNode, editNode,
+  } = useAppStore();
   const currentNetwork = useCurrentNetworkScope();
   const reachability = useNetworkReachability();
   const layout = useAppStore((s) => s.settings.layout);
@@ -227,6 +248,9 @@ export function IconGrid() {
   const [blankMenu, setBlankMenu] = useState<
     { x: number; y: number; scope: 'root' } | { x: number; y: number; scope: 'folder'; folder: Node } | null
   >(null);
+  const [weatherDetail, setWeatherDetail] = useState<Node | null>(null);
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [calendarInitialDate, setCalendarInitialDate] = useState<Date | undefined>(undefined);
 
   // 网格布局参数：图标 + 两侧呼吸留白组成单元格，列数由容器宽度与 gapX 自适应（参考 iTab 紧凑排布）
   const { isList, cellMin, rowH, colGap, rowGap } = getIconGridMetrics(icons, layout);
@@ -421,8 +445,36 @@ export function IconGrid() {
     void state.toggleFolder(id);
   }, []);
 
+  const openWidgetDetail = (node: Node) => {
+    if (editMode) return;
+    if (node.widgetType === 'calendar') {
+      setCalendarInitialDate(new Date());
+      setCalendarOpen(true);
+    } else {
+      setWeatherDetail(node);
+    }
+  };
+
+  const addWidget = async (kind: WidgetType) => {
+    await addNode({
+      name: kind === 'calendar' ? '日历' : '天气',
+      type: 'widget',
+      widgetType: kind,
+      widgetConfig: { size: '2x2' },
+      groupId: activeGroupKey,
+    });
+  };
+
+  const updateWidgetConfig = (node: Node, patch: { size?: WidgetSize; city?: string; latitude?: number; longitude?: number }) => {
+    void editNode(node.id, { widgetConfig: { ...node.widgetConfig, ...patch } });
+  };
+
   const openNode = (node: Node) => {
     if (editMode) return;
+    if (node.type === 'widget') {
+      openWidgetDetail(node);
+      return;
+    }
     if (node.type === 'folder') {
       toggleFolderSolo(node.id);
       return;
@@ -825,6 +877,7 @@ export function IconGrid() {
             rowH={rowH}
             isList={isList}
             slotCount={rootSlots.length + 1}
+            hasWidgets={roots.some((n) => n.type === 'widget')}
             outerClassName={isList ? 'mx-auto w-full max-w-[620px] px-2 sm:px-6' : 'mx-auto w-full px-2 sm:px-6'}
             outerStyle={
               isList
@@ -841,18 +894,30 @@ export function IconGrid() {
           >
             {rootSlots.map((node, slot) =>
               node ? (
-                <SortableTile
-                  key={node.id}
-                  node={node}
-                  fill
-                  childNodes={childrenOf.get(node.id)}
-                  dropState={dropStateFor(node)}
-                  onOpen={openNode}
-                  onToggleFolder={toggleFolderSolo}
-                  onContextMenu={(n, x, y) => setMenu({ node: n, x, y })}
-                  editMode={editMode}
-                  onQuickDelete={quickDelete}
-                />
+                node.type === 'widget' ? (
+                  <WidgetTile
+                    key={node.id}
+                    node={node}
+                    isList={isList}
+                    editMode={editMode}
+                    onContextMenu={(n, x, y) => setMenu({ node: n, x, y })}
+                    onQuickDelete={quickDelete}
+                    onOpenDetail={openWidgetDetail}
+                  />
+                ) : (
+                  <SortableTile
+                    key={node.id}
+                    node={node}
+                    fill
+                    childNodes={childrenOf.get(node.id)}
+                    dropState={dropStateFor(node)}
+                    onOpen={openNode}
+                    onToggleFolder={toggleFolderSolo}
+                    onContextMenu={(n, x, y) => setMenu({ node: n, x, y })}
+                    editMode={editMode}
+                    onQuickDelete={quickDelete}
+                  />
+                )
               ) : (
                 <div key={`gap-${slot}`} aria-hidden data-grid-gap={slot} className="pointer-events-none" />
               ),
@@ -1007,7 +1072,22 @@ export function IconGrid() {
         )}
       </DragOverlay>
 
-      {menu && (
+      {menu && menu.node.type === 'widget' ? (
+        <WidgetContextMenu
+          node={menu.node}
+          x={menu.x}
+          y={menu.y}
+          editMode={editMode}
+          onClose={closeMenu}
+          onSetSize={(size) => updateWidgetConfig(menu.node, { size })}
+          onOpenDetail={() => openWidgetDetail(menu.node)}
+          onDelete={() => void removeNode(menu.node.id)}
+          onToggleEditMode={() => {
+            setEditMode((v) => !v);
+            setMenu(null);
+          }}
+        />
+      ) : menu && (
         <ContextMenu
           node={menu.node}
           x={menu.x}
@@ -1072,6 +1152,7 @@ export function IconGrid() {
               setPickerOpen(false);
               setAdding(true);
             }}
+            onAddWidget={(kind) => void addWidget(kind)}
           />
         </Suspense>
       )}
@@ -1105,6 +1186,25 @@ export function IconGrid() {
         }}
         onClose={() => setGroupDialog(null)}
       />
+      {weatherDetail && nodes.some((n) => n.id === weatherDetail.id) && (
+        <Suspense fallback={null}>
+          <WeatherDetailDialog
+            open
+            onClose={() => setWeatherDetail(null)}
+            node={nodes.find((n) => n.id === weatherDetail.id)!}
+            onUpdateConfig={(config) => updateWidgetConfig(weatherDetail, config)}
+          />
+        </Suspense>
+      )}
+      {calendarOpen && (
+        <Suspense fallback={null}>
+          <CalendarDetailDialog
+            open
+            initialDay={calendarInitialDate}
+            onClose={() => setCalendarOpen(false)}
+          />
+        </Suspense>
+      )}
       {merging && (
         <MergeFolderDialog
           source={merging}

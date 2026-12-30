@@ -224,7 +224,7 @@ export default function App() {
         {!settings.minimal && (
           <div
             data-grid-scroll=""
-            className="hide-scrollbar mt-6 min-h-0 w-full flex-1 overflow-y-auto overscroll-contain sm:mt-10"
+            className="hide-scrollbar mt-6 min-h-0 w-full flex-1 overflow-y-auto overscroll-contain pb-5 pt-3 sm:mt-10"
           >
             {loading && nodes.length === 0 ? (
               <div className="flex items-center justify-center gap-2 py-12 text-sm text-white/70">
