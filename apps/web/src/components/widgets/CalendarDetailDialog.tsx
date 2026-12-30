@@ -12,6 +12,8 @@ interface Props {
 }
 
 const WEEK_HEADS = ['一', '二', '三', '四', '五', '六', '日'];
+const YEAR_RANGE = Array.from({ length: 201 }, (_, i) => 1900 + i);
+const MONTHS = Array.from({ length: 12 }, (_, i) => i + 1);
 
 export function CalendarDetailDialog({ open, onClose, initialDay }: Props) {
   const today = new Date();
@@ -76,17 +78,31 @@ export function CalendarDetailDialog({ open, onClose, initialDay }: Props) {
         {/* 左侧：月历 */}
         <section className="rounded-2xl bg-white p-3 shadow-sm ring-1 ring-slate-200/70 sm:p-4">
           <div className="mb-3 flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setYear((y) => y - 1)}
-              className="rounded-lg bg-slate-100 px-2 py-1 text-xs font-medium text-slate-600 transition hover:bg-slate-200"
+            <select
+              aria-label="选择年份"
+              data-year-select
+              value={year}
+              onChange={(e) => setYear(Number(e.target.value))}
+              className="h-7 rounded-lg bg-slate-100 px-1.5 text-xs font-medium text-slate-700 outline-none transition hover:bg-slate-200"
             >
-              {year}
-            </button>
+              {YEAR_RANGE.map((y) => (
+                <option key={y} value={y}>{y}年</option>
+              ))}
+            </select>
             <button type="button" aria-label="上一月" onClick={() => shiftMonth(-1)} className="rounded-lg bg-slate-100 p-1 text-slate-600 transition hover:bg-slate-200">
               <ChevronLeft size={15} />
             </button>
-            <span className="min-w-[52px] text-center text-sm font-semibold text-slate-800">{month}月</span>
+            <select
+              aria-label="选择月份"
+              data-month-select
+              value={month}
+              onChange={(e) => setMonth(Number(e.target.value))}
+              className="h-7 min-w-[64px] rounded-lg bg-slate-100 px-1.5 text-center text-xs font-semibold text-slate-800 outline-none transition hover:bg-slate-200"
+            >
+              {MONTHS.map((m) => (
+                <option key={m} value={m}>{m}月</option>
+              ))}
+            </select>
             <button type="button" aria-label="下一月" onClick={() => shiftMonth(1)} className="rounded-lg bg-slate-100 p-1 text-slate-600 transition hover:bg-slate-200">
               <ChevronRight size={15} />
             </button>
@@ -155,14 +171,6 @@ export function CalendarDetailDialog({ open, onClose, initialDay }: Props) {
                       : 'border-transparent hover:bg-slate-50'
                   } ${cell.inMonth ? '' : 'opacity-40'}`}
                 >
-                  {isToday && (
-                    <span
-                      data-today-badge
-                      className="absolute left-1 top-1 rounded-[4px] bg-[#2f7cf6] px-1 text-[9px] font-semibold leading-[14px] text-white"
-                    >
-                      今<span className="hidden sm:inline">天</span>
-                    </span>
-                  )}
                   <span className="relative">
                     <span
                       className={`flex h-7 w-7 items-center justify-center rounded-full text-[15px] font-semibold ${
@@ -223,9 +231,6 @@ export function CalendarDetailDialog({ open, onClose, initialDay }: Props) {
         <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/70">
           <div className="flex items-center justify-center gap-1.5 text-center text-xs font-medium text-slate-500">
             {selected.dateKey} {selected.weekLabel}
-            {selected.dateKey === todayKey && (
-              <span className="rounded bg-[#2f7cf6] px-1.5 py-0.5 text-[10px] font-semibold text-white">今天</span>
-            )}
           </div>
           <div className="mt-2 flex flex-col items-center">
             <div className="flex h-[74px] w-[66px] flex-col items-center justify-center rounded-[14px] bg-[#2f7cf6] text-white shadow-[0_8px_18px_-8px_rgba(47,124,246,0.7)]">

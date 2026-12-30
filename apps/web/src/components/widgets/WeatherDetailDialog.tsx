@@ -164,6 +164,18 @@ export function WeatherDetailDialog({ open, onClose, node, onUpdateConfig }: Pro
         <div className="flex items-center gap-2">
           <button
             type="button"
+            data-locate-weather
+            onClick={locateMe}
+            disabled={locating}
+            aria-label="定位当前位置"
+            title="获取当前定位位置"
+            className="inline-flex items-center gap-1 rounded-full border border-white/30 bg-white/15 px-2.5 py-1 text-[11px] font-medium text-white transition hover:bg-white/25 disabled:cursor-wait disabled:opacity-70"
+          >
+            <LocateFixed size={12} className={locating ? 'animate-pulse' : ''} />
+            {locating ? '定位中…' : '定位'}
+          </button>
+          <button
+            type="button"
             onClick={() => setCityOpen((v) => !v)}
             className="inline-flex items-center gap-1 rounded-full border border-white/25 bg-white/10 px-2.5 py-1 text-[11px] transition hover:bg-white/20"
           >
@@ -180,6 +192,16 @@ export function WeatherDetailDialog({ open, onClose, node, onUpdateConfig }: Pro
         </div>
       </div>
 
+      {locateMsg && (
+        <p
+          role={locateMsg.kind === 'error' ? 'alert' : 'status'}
+          data-locate-message
+          className={`mt-2 text-right text-[11px] ${locateMsg.kind === 'error' ? 'text-amber-200' : 'text-white/75'}`}
+        >
+          {locateMsg.text}
+        </p>
+      )}
+
       {cityOpen && (
         <div className="mt-3 rounded-2xl border border-white/20 bg-white/10 p-3">
           <div className="flex items-center gap-2">
@@ -193,28 +215,7 @@ export function WeatherDetailDialog({ open, onClose, node, onUpdateConfig }: Pro
                 className="h-9 w-full rounded-full border border-white/25 bg-white/15 pl-9 pr-3 text-xs text-white outline-none placeholder:text-white/60 focus:bg-white/25"
               />
             </div>
-            <button
-              type="button"
-              data-locate-weather
-              onClick={locateMe}
-              disabled={locating}
-              aria-label="定位当前位置"
-              title="获取当前定位位置"
-              className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full border border-white/30 bg-white/15 px-3 text-xs font-medium text-white transition hover:bg-white/25 disabled:cursor-wait disabled:opacity-70"
-            >
-              <LocateFixed size={14} className={locating ? 'animate-pulse' : ''} />
-              {locating ? '定位中…' : '定位'}
-            </button>
           </div>
-          {locateMsg && (
-            <p
-              role={locateMsg.kind === 'error' ? 'alert' : 'status'}
-              data-locate-message
-              className={`mt-2 text-[11px] ${locateMsg.kind === 'error' ? 'text-amber-200' : 'text-white/75'}`}
-            >
-              {locateMsg.text}
-            </p>
-          )}
           {searching && <p className="mt-2 text-[11px] text-white/70">搜索中…</p>}
           {cities.length > 0 && (
             <div className="mt-2 grid max-h-40 grid-cols-1 gap-1 overflow-y-auto sm:grid-cols-2">

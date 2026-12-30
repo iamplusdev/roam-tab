@@ -1089,17 +1089,26 @@ test.describe('RoamTab 核心链路', () => {
       await expect(detail).toContainText('月相');
       await expect(detail).toContainText('物候');
 
-      // 今天标识：蓝色圆底 + 「今天」角标，并可通过「返回今天」从其它月份跳回
+      // 今天标识：只保留蓝色圆底，不再显示「今天」文字角标；并可通过「返回今天」从其它月份跳回
       const today = new Date();
       const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
       const todayCell = detail.locator(`[data-day-cell="${todayKey}"]`);
       await expect(todayCell).toHaveAttribute('aria-current', 'date');
-      await expect(todayCell.locator('[data-today-badge]')).toBeVisible();
-      await detail.getByRole('button', { name: String(today.getFullYear()), exact: true }).click();
+      await expect(todayCell.locator('[data-today-badge]')).toHaveCount(0);
+      await expect(todayCell).not.toContainText('今天');
+      // 年、月均可通过下拉框直接选择
+      const prevYear = today.getFullYear() - 1;
+      await detail.locator('[data-year-select]').selectOption(String(prevYear));
       await expect(detail.locator(`[data-day-cell="${todayKey}"]`)).toHaveCount(0);
+      await detail.locator('[data-month-select]').selectOption(String((today.getMonth() % 12) + 1));
+      await expect(detail.locator('[data-month-select]')).toHaveValue(String((today.getMonth() % 12) + 1));
       await detail.locator('[data-back-today]').click();
       await expect(detail.locator(`[data-day-cell="${todayKey}"]`)).toHaveAttribute('aria-current', 'date');
-      await expect(detail.locator(`[data-day-cell="${todayKey}"] [data-today-badge]`)).toBeVisible();
+      await expect(detail.locator('[data-year-select]')).toHaveValue(String(today.getFullYear()));
+      await expect(detail.locator('[data-month-select]')).toHaveValue(String(today.getMonth() + 1));
+      // 今天格只保留蓝色圆底背景（不再有「今/天」文字角标）
+      await expect(await todayCell.textContent()).not.toMatch(/今/);
+      await expect(todayCell.locator('span.rounded-full')).toHaveCSS('background-color', 'rgb(47, 124, 246)');
 
       await detail.getByRole('button', { name: '全年放假安排' }).click();
       await expect(detail).toContainText('法定节假日与调休安排');
