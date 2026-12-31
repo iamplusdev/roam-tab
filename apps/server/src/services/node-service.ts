@@ -121,7 +121,9 @@ export class NodeService {
     if (typeof input.name !== 'string' || !input.name.trim()) {
       throw new HttpError(400, 'name 不能为空');
     }
-    if (input.id && this.get(input.id)) {
+    // 同 id 记录只剩软删除（墓碑）时允许重新创建：导入备份/重新添加会复活它，而不是被旧删除记录挡住
+    const existing = input.id ? this.get(input.id) : null;
+    if (existing && !existing.deleted) {
       throw new HttpError(409, '节点已存在');
     }
 
@@ -188,31 +190,51 @@ export class NodeService {
       createdAt: input.createdAt ?? Date.now(),
     };
 
+    const columnValues = {
+      type: node.type,
+      parentId: node.parentId,
+      orderIndex: node.orderIndex,
+      name: node.name,
+      groupId: node.groupId ?? null,
+      url: node.url ?? null,
+      network: node.network ?? null,
+      urlsJson: node.urls ? JSON.stringify(node.urls) : null,
+      iconType: node.iconType ?? null,
+      iconUrl: node.iconUrl ?? null,
+      iconName: node.iconName ?? null,
+      iconRef: node.iconRef ?? null,
+      isExpanded: node.isExpanded ?? true,
+      widgetType: node.widgetType ?? null,
+      widgetConfigJson: node.widgetConfig ? JSON.stringify(node.widgetConfig) : null,
+      hlcP: hlc.p,
+      hlcC: hlc.c,
+      hlcId: hlc.id,
+      createdAt: node.createdAt,
+      deleted: false,
+      deletedAt: null,
+    };
+
+    if (existing) {
+      // 复活软删除节点：覆盖全部业务字段、清掉本地墓碑，并用新的 HLC 在同步合并中压过旧删除记录
+      const oldParent = existing.parentId ? this.get(existing.parentId) : null;
+      this.db.transaction((tx) => {
+        tx.update(nodes)
+          .set(columnValues)
+          .where(and(eq(nodes.id, node.id), eq(nodes.ownerId, this.ownerId)))
+          .run();
+        tx.delete(tombstones)
+          .where(and(eq(tombstones.ownerId, this.ownerId), eq(tombstones.nodeId, node.id)))
+          .run();
+        this.enqueue('upsert', node.id, node, tx);
+        if (oldParent && !oldParent.deleted) this.writeFolderOrder(tx, oldParent.id, node.hlc);
+        this.writeFolderOrder(tx, 'root', node.hlc);
+      });
+      return node;
+    }
+
     this.db
       .insert(nodes)
-      .values({
-        id: node.id,
-        ownerId: this.ownerId,
-        type: node.type,
-        parentId: node.parentId,
-        orderIndex: node.orderIndex,
-        name: node.name,
-        groupId: node.groupId ?? null,
-        url: node.url ?? null,
-        network: node.network ?? null,
-        urlsJson: node.urls ? JSON.stringify(node.urls) : null,
-        iconType: node.iconType ?? null,
-        iconUrl: node.iconUrl ?? null,
-        iconName: node.iconName ?? null,
-        iconRef: node.iconRef ?? null,
-        isExpanded: node.isExpanded ?? true,
-        widgetType: node.widgetType ?? null,
-        widgetConfigJson: node.widgetConfig ? JSON.stringify(node.widgetConfig) : null,
-        hlcP: hlc.p,
-        hlcC: hlc.c,
-        hlcId: hlc.id,
-        createdAt: node.createdAt,
-      })
+      .values({ id: node.id, ownerId: this.ownerId, ...columnValues })
       .run();
 
     this.enqueue('upsert', node.id, node);
@@ -771,7 +793,15 @@ export class NodeService {
 
     this.db.transaction((tx) => {
       const current = this.list();
-      const currentIds = new Set(current.map((n) => n.id));
+      // 含软删除行：同 id 可能只剩墓碑记录，此时应更新复活而不是插入（否则主键冲突）
+      const allIds = new Set(
+        tx
+          .select({ id: nodes.id })
+          .from(nodes)
+          .where(eq(nodes.ownerId, this.ownerId))
+          .all()
+          .map((r) => r.id),
+      );
       const targetIds = new Set(valid.keys());
 
       // 1) 快照中不存在的现有节点：软删除 + 墓碑
@@ -811,6 +841,8 @@ export class NodeService {
           iconName: restored.iconName ?? null,
           iconRef: restored.iconRef ?? null,
           isExpanded: restored.isExpanded ?? true,
+          widgetType: restored.widgetType ?? null,
+          widgetConfigJson: restored.widgetConfig ? JSON.stringify(restored.widgetConfig) : null,
           hlcP: hlc.p,
           hlcC: hlc.c,
           hlcId: hlc.id,
@@ -818,7 +850,7 @@ export class NodeService {
           deleted: false,
           deletedAt: null,
         };
-        if (currentIds.has(node.id)) {
+        if (allIds.has(node.id)) {
           tx.update(nodes)
             .set(updateValues)
             .where(and(eq(nodes.id, node.id), eq(nodes.ownerId, this.ownerId)))
@@ -826,6 +858,10 @@ export class NodeService {
         } else {
           tx.insert(nodes).values({ id: node.id, ownerId: this.ownerId, ...updateValues }).run();
         }
+        // 恢复的节点不再保留本地墓碑（新 HLC 已压过旧删除，墓碑留着会和后续同步状态冲突）
+        tx.delete(tombstones)
+          .where(and(eq(tombstones.ownerId, this.ownerId), eq(tombstones.nodeId, node.id)))
+          .run();
         this.enqueue('upsert', node.id, restored, tx);
       }
 
@@ -890,7 +926,11 @@ export class NodeService {
       .select()
       .from(nodes)
       .where(
-        and(eq(nodes.deleted, false), parentId === null ? isNull(nodes.parentId) : eq(nodes.parentId, parentId)),
+        and(
+          eq(nodes.ownerId, this.ownerId),
+          eq(nodes.deleted, false),
+          parentId === null ? isNull(nodes.parentId) : eq(nodes.parentId, parentId),
+        ),
       )
       .all();
     const ids = rows

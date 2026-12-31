@@ -224,7 +224,10 @@ export async function registerApi(app: FastifyInstance, opts: ApiOptions) {
         skipped++;
         continue;
       }
-      if (ns.get(node.id)) {
+      const existing = ns.get(node.id);
+      // 仅“仍然存在”的节点算重复；已删除（只剩软删除墓碑）的同 id 节点交由 create 复活，
+      // 否则清空图标后重新导入同一份备份会被全部跳过
+      if (existing && !existing.deleted) {
         skipped++;
         continue;
       }
