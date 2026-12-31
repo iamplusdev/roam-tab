@@ -9,7 +9,7 @@ const API_BASE = configured
  * SSE 变更订阅：用 fetch 流读取（可带 Authorization，避免令牌出现在 URL），
  * 断线后指数退避重连；前端收到事件才刷新数据，不再依赖定时全量轮询。
  */
-export function subscribeRealtime(onChange: (kind: string) => void): () => void {
+export function subscribeRealtime(onChange: (kind: string, clientId?: string) => void): () => void {
   let stopped = false;
   let controller: AbortController | null = null;
   let timer: number | null = null;
@@ -40,8 +40,8 @@ export function subscribeRealtime(onChange: (kind: string) => void): () => void 
           const line = chunk.split('\n').find((l) => l.startsWith('data:'));
           if (line) {
             try {
-              const payload = JSON.parse(line.slice(5).trim()) as { kind?: string };
-              if (payload.kind && payload.kind !== 'connected') onChange(payload.kind);
+              const payload = JSON.parse(line.slice(5).trim()) as { kind?: string; clientId?: string };
+              if (payload.kind && payload.kind !== 'connected') onChange(payload.kind, payload.clientId);
             } catch { /* 忽略格式异常的事件 */ }
           }
           idx = buffer.indexOf('\n\n');

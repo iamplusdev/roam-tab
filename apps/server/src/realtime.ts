@@ -9,9 +9,10 @@ export class RealtimeBus {
     return () => { this.listeners.delete(fn); };
   }
 
-  publish(kind: ChangeKind): void {
+  /** clientId 为发起本次写操作的客户端标识，前端据此忽略自己触发的回声，避免重复全量刷新 */
+  publish(kind: ChangeKind, clientId?: string): void {
     if (this.listeners.size === 0) return;
-    const payload = JSON.stringify({ kind, ts: Date.now() });
+    const payload = JSON.stringify(clientId ? { kind, ts: Date.now(), clientId } : { kind, ts: Date.now() });
     for (const fn of this.listeners) {
       try { fn(payload); } catch { /* 单个连接写失败不影响其它连接 */ }
     }

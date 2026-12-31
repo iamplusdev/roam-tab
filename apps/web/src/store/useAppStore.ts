@@ -82,6 +82,20 @@ function writeActiveGroup(id: string): void {
   }
 }
 
+/** 把 PATCH 语义（undefined 保持不变、null 清空）应用到本地节点，供乐观更新使用 */
+function applyNodePatch(
+  node: Node,
+  patch: Partial<Omit<NodeUpsert, 'name' | 'type'>> & { name?: string; type?: Node['type'] },
+): Node {
+  const next: Record<string, unknown> = { ...node };
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === undefined) continue;
+    if (value === null) delete next[key];
+    else next[key] = value;
+  }
+  return next as unknown as Node;
+}
+
 function newGroupId(): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
   return `group-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
@@ -158,12 +172,27 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   editNode: async (id, patch) => {
+    // 乐观更新：先在本地应用修改（弹窗可立即关闭、网格即时变化），请求失败再回滚该节点
+    const previous = get().nodes.find((n) => n.id === id);
+    if (previous) {
+      set((s) => ({
+        nodes: s.nodes.map((n) => (n.id === id ? applyNodePatch(n, patch) : n)),
+        error: null,
+      }));
+    }
     try {
       const updated = await api.updateNode(id, patch);
       set((s) => ({ nodes: s.nodes.map((n) => (n.id === id ? updated : n)), error: null }));
       return true;
     } catch (err) {
-      set({ error: errMsg(err, '更新失败') });
+      if (previous) {
+        set((s) => ({
+          nodes: s.nodes.map((n) => (n.id === id ? previous : n)),
+          error: errMsg(err, '更新失败'),
+        }));
+      } else {
+        set({ error: errMsg(err, '更新失败') });
+      }
       return false;
     }
   },

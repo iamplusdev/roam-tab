@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy, memo, Suspense } from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { X } from 'lucide-react';
 import type { Node, WidgetSize } from '@roamtab/shared';
@@ -19,7 +19,7 @@ interface Props {
   onOpenDetail: (node: Node) => void;
 }
 
-export function WidgetTile({
+export const WidgetTile = memo(function WidgetTile({
   node,
   isList,
   span,
@@ -61,12 +61,14 @@ export function WidgetTile({
         className="group relative flex h-full w-full cursor-grab items-stretch justify-stretch rounded-[18px] text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70 active:cursor-grabbing"
       >
         {isDragging ? (
-          // 原位只留灰色磨砂占位块（与普通图标拖拽一致），组件本体由 DragOverlay 浮起
-          <span
+          // 原位：整格虚线边框 + 组件虚影，组件本体由 DragOverlay 浮起
+          <div
             aria-hidden
             data-drag-source=""
-            className="pointer-events-none block h-full w-full rounded-[18px] border border-white/25 bg-slate-500/40 shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] backdrop-blur-sm"
-          />
+            className="pointer-events-none relative block h-full w-full rounded-[18px] border-2 border-dashed border-white/60 bg-white/[0.08] p-1"
+          >
+            <span className="block h-full w-full rounded-[14px] bg-slate-500/30 backdrop-blur-sm" />
+          </div>
         ) : (
           <Suspense
             fallback={
@@ -110,18 +112,19 @@ export function WidgetTile({
     </div>
   );
 }
+);
 
 /**
  * 组件拖拽浮层：按组件真实尺寸渲染同样的组件卡片（与图标只浮起图标本身不同，
  * 组件本身就是卡片，直接显示默认图标会让人误以为在拖一个普通链接）。
  */
-export function WidgetDragPreview({ node }: { node: Node }) {
+export function WidgetDragPreview({ node, mark = true }: { node: Node; mark?: boolean }) {
   const layout = useAppStore((s) => s.settings.layout);
   const isList = layout === 'list';
   const size: WidgetSize = isList ? '1x1' : node.widgetConfig?.size ?? '1x1';
   return (
     <div
-      data-widget-drag-ghost=""
+      {...(mark ? { 'data-widget-drag-ghost': '' } : {})}
       className="pointer-events-none flex h-full w-full select-none items-center justify-center"
     >
       <div

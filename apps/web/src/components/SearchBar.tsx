@@ -58,7 +58,9 @@ function isTypingTarget(target: EventTarget | null): boolean {
 }
 
 export function SearchBar() {
-  const { settings, setEngine, getEngine } = useAppStore();
+  const settings = useAppStore((s) => s.settings);
+  const setEngine = useAppStore((s) => s.setEngine);
+  const getEngine = useAppStore((s) => s.getEngine);
   const dark = useIsDark();
   const search = settings.search;
   const [query, setQuery] = useState('');

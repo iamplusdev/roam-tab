@@ -142,7 +142,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   await app.register(cors, {
     origin: true,
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-RoamTab-Token'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-RoamTab-Token', 'X-RoamTab-Client'],
     credentials: true,
     maxAge: 86400,
   });
@@ -165,7 +165,9 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       const url = request.url.split('?')[0];
       if (url.startsWith(`${basePath}/api/`) && !url.includes('/api/auth/')) {
         const kind: ChangeKind = url.includes('/settings') ? 'settings' : url.includes('/sync/') ? 'sync' : 'nodes';
-        events.publish(kind);
+        const clientHeader = request.headers['x-roamtab-client'];
+        const clientId = Array.isArray(clientHeader) ? clientHeader[0] : clientHeader;
+        events.publish(kind, clientId && clientId.trim() ? clientId.trim() : undefined);
       }
     }
     done();

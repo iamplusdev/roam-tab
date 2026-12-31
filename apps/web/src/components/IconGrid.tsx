@@ -217,9 +217,16 @@ function RootGrid({
 }
 
 export function IconGrid() {
-  const {
-    nodes, removeNode, reorderNodes, groupNodes, moveNodeToGroup, ungroupFolder, saveSettings, addNode, editNode,
-  } = useAppStore();
+  // 逐项订阅：避免同步状态、扫描结果等与图标网格无关的状态变更触发整棵网格重渲染
+  const nodes = useAppStore((s) => s.nodes);
+  const removeNode = useAppStore((s) => s.removeNode);
+  const reorderNodes = useAppStore((s) => s.reorderNodes);
+  const groupNodes = useAppStore((s) => s.groupNodes);
+  const moveNodeToGroup = useAppStore((s) => s.moveNodeToGroup);
+  const ungroupFolder = useAppStore((s) => s.ungroupFolder);
+  const saveSettings = useAppStore((s) => s.saveSettings);
+  const addNode = useAppStore((s) => s.addNode);
+  const editNode = useAppStore((s) => s.editNode);
   const currentNetwork = useCurrentNetworkScope();
   const reachability = useNetworkReachability();
   const layout = useAppStore((s) => s.settings.layout);
@@ -257,6 +264,8 @@ export function IconGrid() {
   const rootPlanRef = useRef<RootGridPlan | null>(null);
   const dropIconRef = useRef({ size: icons.size, radius: icons.radius });
   dropIconRef.current = { size: icons.size, radius: icons.shape === 'circle' ? icons.size / 2 : icons.radius };
+  const isListRef = useRef(isList);
+  isListRef.current = isList;
   const wheelAccumRef = useRef(0);
   // 用 -Infinity 而非 0：performance.now() 从导航开始计时，页面打开后 420ms 内的第一次滚轮会被误判为连发
   const lastSwitchRef = useRef(Number.NEGATIVE_INFINITY);
@@ -269,10 +278,11 @@ export function IconGrid() {
   }, []);
 
   /**
-   * 拖拽落点占位（iTab 风格）：指针落在空白格子时，在该格画一块灰色磨砂圆角方块。
+   * 拖拽落点提示：在目标位置画出整格虚线边框（盒子大小）与图标虚影（图标在格中的位置），
    * 直接改 DOM 样式，避免每次 pointermove 触发整棵网格重渲染。
    */
   const dropHintRef = useRef<HTMLDivElement>(null);
+  const dropGhostRef = useRef<HTMLDivElement>(null);
   const hideDropHint = useCallback(() => {
     if (dropHintRef.current) dropHintRef.current.style.opacity = '0';
   }, []);
@@ -280,44 +290,72 @@ export function IconGrid() {
     const hint = dropHintRef.current;
     if (!hint) return;
     const overId = event.over ? String(event.over.id) : null;
-    if (!overId || (overId !== ROOT_GRID_ID && !overId.startsWith(FOLDER_CONTAINER_PREFIX))) {
+    if (!overId || overId.startsWith(GROUP_DROP_PREFIX)) {
       hint.style.opacity = '0';
       return;
     }
-    const gridKey = overId === ROOT_GRID_ID ? 'root' : overId;
-    const el = document.querySelector<HTMLElement>(`[data-grid="${gridKey}"]`);
-    if (!el) {
+    const activeId = String(event.active.id);
+    let rect: { left: number; top: number; width: number; height: number } | null = null;
+    let span: { cols: number; rows: number } | undefined;
+    if (overId === ROOT_GRID_ID || overId.startsWith(FOLDER_CONTAINER_PREFIX)) {
+      const gridKey = overId === ROOT_GRID_ID ? 'root' : overId;
+      const el = document.querySelector<HTMLElement>(`[data-grid="${gridKey}"]`);
+      const p = dragPointer(event);
+      if (!el || !p) {
+        hint.style.opacity = '0';
+        return;
+      }
+      const slot = gridSlotAtPoint(el, p.x, p.y);
+      const activePlacement =
+        overId === ROOT_GRID_ID
+          ? rootPlanRef.current?.placements.find((it) => it.id === activeId)
+          : undefined;
+      span =
+        activePlacement && (activePlacement.cols > 1 || activePlacement.rows > 1)
+          ? { cols: activePlacement.cols, rows: activePlacement.rows }
+          : undefined;
+      rect = slot === null ? null : gridCellRect(el, slot, span);
+    } else {
+      // 落在具体图标 / 组件上：框出该图标所在格子，虚影落在格子中的图标位置
+      const tileEl = document.querySelector<HTMLElement>(`[data-tile="${CSS.escape(overId)}"]`);
+      if (tileEl) {
+        const itemEl = tileEl.closest<HTMLElement>('[data-grid-item]') ?? tileEl;
+        const r = itemEl.getBoundingClientRect();
+        rect = { left: r.left, top: r.top, width: r.width, height: r.height };
+      }
+    }
+    if (!rect) {
       hint.style.opacity = '0';
       return;
     }
-    const p = dragPointer(event);
-    if (!p) {
-      hint.style.opacity = '0';
-      return;
-    }
-    const slot = gridSlotAtPoint(el, p.x, p.y);
-    const activePlacement =
-      overId === ROOT_GRID_ID
-        ? rootPlanRef.current?.placements.find((it) => it.id === String(event.active.id))
-        : undefined;
-    const span =
-      activePlacement && (activePlacement.cols > 1 || activePlacement.rows > 1)
-        ? { cols: activePlacement.cols, rows: activePlacement.rows }
-        : undefined;
-    const cell = slot === null ? null : gridCellRect(el, slot, span);
-    if (!cell) {
-      hint.style.opacity = '0';
-      return;
-    }
-    // 组件拖动时占位块按组件实际跨格显示，普通图标保持图标大小
-    const hintSize = span ? cell.width : dropIconRef.current.size;
-    const hintHeight = span ? cell.height : dropIconRef.current.size;
-    hint.style.width = `${hintSize}px`;
-    hint.style.height = `${hintHeight}px`;
-    hint.style.borderRadius = span ? '18px' : `${dropIconRef.current.radius}px`;
-    hint.style.left = `${cell.left + cell.width / 2 - hint.offsetWidth / 2}px`;
-    hint.style.top = `${cell.top}px`;
+    hint.style.left = `${rect.left}px`;
+    hint.style.top = `${rect.top}px`;
+    hint.style.width = `${rect.width}px`;
+    hint.style.height = `${rect.height}px`;
     hint.style.opacity = '1';
+    const ghost = dropGhostRef.current;
+    if (ghost) {
+      const activeNode = useAppStore.getState().nodes.find((n) => n.id === activeId);
+      if (span || activeNode?.type === 'widget') {
+        // 组件：虚影占满整个跨格区域
+        ghost.style.left = '0px';
+        ghost.style.top = '0px';
+        ghost.style.width = '100%';
+        ghost.style.height = '100%';
+      } else {
+        const { size, radius } = dropIconRef.current;
+        ghost.style.width = `${size}px`;
+        ghost.style.height = `${size}px`;
+        ghost.style.borderRadius = `${radius}px`;
+        if (isListRef.current) {
+          ghost.style.left = '12px';
+          ghost.style.top = `${Math.max(0, (rect.height - size) / 2)}px`;
+        } else {
+          ghost.style.left = `${Math.max(0, (rect.width - size) / 2)}px`;
+          ghost.style.top = '0px';
+        }
+      }
+    }
   }, []);
 
   const sensors = useSensors(
@@ -465,13 +503,16 @@ export function IconGrid() {
   // 有文件夹展开时隐藏底部分组切换条，避免与悬浮面板重叠（切换分组仍可用滚轮/关闭面板后点按）
   const hasExpandedFolder = roots.some((n) => n.type === 'folder' && n.isExpanded);
 
-  const openLinkUrl = (url: string) => {
-    if (openNewTab) {
-      window.open(url, '_blank', 'noopener,noreferrer');
-    } else {
-      window.location.href = url;
-    }
-  };
+  const openLinkUrl = useCallback(
+    (url: string) => {
+      if (openNewTab) {
+        window.open(url, '_blank', 'noopener,noreferrer');
+      } else {
+        window.location.href = url;
+      }
+    },
+    [openNewTab],
+  );
 
   /** 展开某个文件夹时先收起其它文件夹，避免多个悬浮面板互相遮挡 */
   const toggleFolderSolo = useCallback((id: string) => {
@@ -485,15 +526,18 @@ export function IconGrid() {
     void state.toggleFolder(id);
   }, []);
 
-  const openWidgetDetail = (node: Node) => {
-    if (editMode) return;
-    if (node.widgetType === 'calendar') {
-      setCalendarInitialDate(new Date());
-      setCalendarOpen(true);
-    } else {
-      setWeatherDetail(node);
-    }
-  };
+  const openWidgetDetail = useCallback(
+    (node: Node) => {
+      if (editMode) return;
+      if (node.widgetType === 'calendar') {
+        setCalendarInitialDate(new Date());
+        setCalendarOpen(true);
+      } else {
+        setWeatherDetail(node);
+      }
+    },
+    [editMode],
+  );
 
   const addWidget = async (kind: WidgetType) => {
     await addNode({
@@ -505,25 +549,35 @@ export function IconGrid() {
     });
   };
 
-  const updateWidgetConfig = (node: Node, patch: { size?: WidgetSize; city?: string; latitude?: number; longitude?: number }) => {
-    void editNode(node.id, { widgetConfig: { ...node.widgetConfig, ...patch } });
-  };
+  const updateWidgetConfig = useCallback(
+    (node: Node, patch: { size?: WidgetSize; city?: string; latitude?: number; longitude?: number }) => {
+      void editNode(node.id, { widgetConfig: { ...node.widgetConfig, ...patch } });
+    },
+    [editNode],
+  );
 
-  const openNode = (node: Node) => {
-    if (editMode) return;
-    if (node.type === 'widget') {
-      openWidgetDetail(node);
-      return;
-    }
-    if (node.type === 'folder') {
-      toggleFolderSolo(node.id);
-      return;
-    }
-    // 统一策略：与当前检测到的网络环境（或手动指定）保持一致；未配置该环境地址时回退到图标主地址
-    const picked = pickNodeAddress(node, currentNetwork, reachability);
-    if (!picked) return;
-    openLinkUrl(picked.url);
-  };
+  const openNode = useCallback(
+    (node: Node) => {
+      if (editMode) return;
+      if (node.type === 'widget') {
+        openWidgetDetail(node);
+        return;
+      }
+      if (node.type === 'folder') {
+        toggleFolderSolo(node.id);
+        return;
+      }
+      // 统一策略：与当前检测到的网络环境（或手动指定）保持一致；未配置该环境地址时回退到图标主地址
+      const picked = pickNodeAddress(node, currentNetwork, reachability);
+      if (!picked) return;
+      openLinkUrl(picked.url);
+    },
+    [editMode, openWidgetDetail, toggleFolderSolo, currentNetwork, reachability, openLinkUrl],
+  );
+
+  const openTileMenu = useCallback((n: Node, x: number, y: number) => {
+    setMenu({ node: n, x, y });
+  }, []);
 
   const handleDragStart = ({ active }: DragStartEvent) => {
     setActiveId(String(active.id));
@@ -772,7 +826,9 @@ export function IconGrid() {
     },
     [removeNode],
   );
-  const rootItems = roots.map((n) => n.id);
+  // 仅在图标集合 / 顺序变化时更新 SortableContext 的 items 引用，避免编辑单个图标时所有图标重新渲染
+  const rootIdsKey = roots.map((n) => n.id).join('\u0001');
+  const rootItems = useMemo(() => (rootIdsKey ? rootIdsKey.split('\u0001') : []), [rootIdsKey]);
 
   // 自动整理：把容器内的图标按当前顺序紧凑地重新占据 0..n-1 格子（消除空位）
   const arrangeList = (list: Node[], parentId: string | null) => {
@@ -956,7 +1012,7 @@ export function IconGrid() {
                       isList={isList}
                       span={{ cols: placement.cols, rows: placement.rows }}
                       editMode={editMode}
-                      onContextMenu={(n, x, y) => setMenu({ node: n, x, y })}
+                      onContextMenu={openTileMenu}
                       onQuickDelete={quickDelete}
                       onOpenDetail={openWidgetDetail}
                     />
@@ -968,7 +1024,7 @@ export function IconGrid() {
                       dropState={dropStateFor(node)}
                       onOpen={openNode}
                       onToggleFolder={toggleFolderSolo}
-                      onContextMenu={(n, x, y) => setMenu({ node: n, x, y })}
+                      onContextMenu={openTileMenu}
                       editMode={editMode}
                       onQuickDelete={quickDelete}
                     />
@@ -1103,22 +1159,33 @@ export function IconGrid() {
           />
         ))}
 
-      {/* 拖拽落点占位：灰色磨砂圆角块，尺寸与图标一致（iTab 拖曳效果） */}
+      {/* 拖拽落点提示：整格虚线边框（盒子大小）+ 图标虚影（图标位置） */}
       <Portal>
         <div
           ref={dropHintRef}
           aria-hidden
           data-drop-hint=""
-          className="pointer-events-none fixed z-[60] border border-white/30 bg-slate-500/40 shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] backdrop-blur-sm transition-opacity duration-150"
-          style={{
-            width: icons.size,
-            height: icons.size,
-            borderRadius: icons.shape === 'circle' ? icons.size / 2 : icons.radius,
-            left: -9999,
-            top: -9999,
-            opacity: 0,
-          }}
-        />
+          className="pointer-events-none fixed z-[60] transition-opacity duration-150"
+          style={{ left: -9999, top: -9999, opacity: 0 }}
+        >
+          <div
+            data-drop-hint-frame=""
+            className="absolute inset-0 rounded-2xl border-2 border-dashed border-white/70 bg-white/[0.08] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.16)]"
+          />
+          <div ref={dropGhostRef} data-drop-hint-ghost="" className="absolute opacity-40">
+            {activeNode &&
+              (activeNode.type === 'widget' ? (
+                <WidgetDragPreview node={activeNode} mark={false} />
+              ) : (
+                <TileContent
+                  node={activeNode}
+                  childNodes={childrenOf.get(activeNode.id)}
+                  onToggleFolder={() => undefined}
+                  iconOnly
+                />
+              ))}
+          </div>
+        </div>
       </Portal>
 
       <Portal>

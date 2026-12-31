@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { Coffee } from 'lucide-react';
 import type { IconType } from '@roamtab/shared';
 import githubSvg from 'simple-icons/icons/github.svg?raw';
@@ -108,7 +108,7 @@ function relativeLuminance(hex: string): number | null {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-function isLightColor(hex: string): boolean {
+export function isLightColor(hex: string): boolean {
   const lum = relativeLuminance(hex);
   return lum !== null && lum > 0.62;
 }
@@ -149,7 +149,7 @@ function faviconFromSite(siteUrl?: string): string | undefined {
   }
 }
 
-export function BuiltinIcon({
+export const BuiltinIcon = memo(function BuiltinIcon({
   name,
   iconName,
   iconType,
@@ -293,3 +293,4 @@ export function BuiltinIcon({
     </div>
   );
 }
+);

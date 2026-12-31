@@ -11,7 +11,7 @@ import { NetworkBadge } from './components/NetworkBadge';
 import { TokenDialog } from './components/TokenDialog';
 import { AccountDialog, type AccountMode } from './components/AccountDialog';
 import { OnboardingCard } from './components/OnboardingCard';
-import { SESSION_REQUIRED_EVENT } from './lib/api';
+import { getClientId, SESSION_REQUIRED_EVENT } from './lib/api';
 import { useNetworkMonitor } from './lib/network-env';
 import { subscribeRealtime } from './lib/realtime';
 import { useAppStore } from './store/useAppStore';
@@ -47,7 +47,16 @@ const SECTION_IDS: SettingsSection[] = [
 ];
 
 export default function App() {
-  const { load, loading, error, clearError, nodes, syncNow, refreshSync, settings, offline } = useAppStore();
+  // 逐项选择需要的状态与动作：避免同步状态 / 扫描结果等无关变更触发整个页面重渲染
+  const load = useAppStore((s) => s.load);
+  const loading = useAppStore((s) => s.loading);
+  const error = useAppStore((s) => s.error);
+  const clearError = useAppStore((s) => s.clearError);
+  const hasNodes = useAppStore((s) => s.nodes.length > 0);
+  const syncNow = useAppStore((s) => s.syncNow);
+  const refreshSync = useAppStore((s) => s.refreshSync);
+  const settings = useAppStore((s) => s.settings);
+  const offline = useAppStore((s) => s.offline);
   const [settingsOpen, setSettingsOpen] = useState(
     () => window.location.hash === '#settings' || window.location.hash === '#dock',
   );
@@ -75,7 +84,9 @@ export default function App() {
   // 连续操作（如批量删除）会重置去抖计时器，等这一批变更结束后只刷新一次
   useEffect(() => {
     let timer: number | null = null;
-    const stop = subscribeRealtime(() => {
+    const stop = subscribeRealtime((_kind, clientId) => {
+      // 本标签页自己发起的写操作已做本地乐观更新，忽略服务端回传的 SSE 回声，避免再次全量拉取与重渲染
+      if (clientId && clientId === getClientId()) return;
       if (timer !== null) window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         timer = null;
@@ -227,14 +238,14 @@ export default function App() {
             data-grid-scroll=""
             className="mt-6 min-h-0 w-full flex-1 overflow-hidden pb-5 pt-3 sm:mt-10"
           >
-            {loading && nodes.length === 0 ? (
+            {loading && !hasNodes ? (
               <div className="flex items-center justify-center gap-2 py-12 text-sm text-white/70">
                 <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/25 border-t-white" />
                 加载中…
               </div>
             ) : (
               <>
-                {nodes.length === 0 && (
+                {!hasNodes && (
                   <div className="mb-5 text-center text-sm text-white/70">还没有图标，点击「添加图标」开始</div>
                 )}
                 <IconGrid />

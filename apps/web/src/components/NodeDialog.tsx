@@ -1,5 +1,14 @@
 import { useEffect, useState } from 'react';
-import { ChevronRight, Compass, Download, Image as ImageIcon, Loader2, X } from 'lucide-react';
+import {
+  ChevronRight,
+  Compass,
+  Download,
+  Folder,
+  Image as ImageIcon,
+  Link2,
+  Loader2,
+  X,
+} from 'lucide-react';
 import {
   NETWORK_SCOPES,
   configuredNetworkBase,
@@ -29,13 +38,28 @@ interface Props {
 
 const INPUT =
   'mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-[15px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-accent focus:ring-4 focus:ring-accent-ring sm:text-sm';
-const LABEL = 'mb-3 block text-[13px] font-medium text-slate-600';
+const LABEL = 'block text-[13px] font-medium text-slate-600';
+const SECTION = 'rounded-2xl border border-slate-200/80 bg-slate-50/60 p-4';
 
 const EMPTY_URLS: Record<NetworkScope, string> = { public4: '', public6: '', lan: '', mesh: '' };
 
+const TYPE_OPTIONS: Array<{ value: Node['type']; label: string; icon: typeof Link2 }> = [
+  { value: 'link', label: '链接', icon: Link2 },
+  { value: 'folder', label: '文件夹', icon: Folder },
+];
+
+const ICON_SOURCE_OPTIONS: Array<{ value: IconType; label: string; full: string }> = [
+  { value: 'builtin', label: '内置', full: '内置 / 首字母' },
+  { value: 'favicon', label: 'Favicon', full: '外部 favicon' },
+  { value: 'upload', label: '上传', full: '上传图标' },
+];
+
 export function NodeDialog({ open, node, onClose, onBrowse }: Props) {
   const builtinIconKeys = useBuiltinIconKeys();
-  const { addNode, editNode, error, clearError } = useAppStore();
+  const addNode = useAppStore((s) => s.addNode);
+  const editNode = useAppStore((s) => s.editNode);
+  const error = useAppStore((s) => s.error);
+  const clearError = useAppStore((s) => s.clearError);
   const activeGroupId = useAppStore((s) => s.activeGroupId);
   const networkConfig = useAppStore((s) => s.settings.network);
   const [name, setName] = useState('');
@@ -82,6 +106,7 @@ export function NodeDialog({ open, node, onClose, onBrowse }: Props) {
     setFetching(false);
     setFetchError(null);
     setFetchSource(null);
+    setSaving(false);
   }, [open, node, clearError]);
 
   if (!open) return null;
@@ -226,30 +251,36 @@ export function NodeDialog({ open, node, onClose, onBrowse }: Props) {
   const shownError = formError ?? error;
 
   return (
-    <Modal open={open} onClose={onClose} labelledBy="node-dialog-title">
+    <Modal
+      open={open}
+      onClose={onClose}
+      labelledBy="node-dialog-title"
+      panelClassName="relative max-h-[calc(100dvh-1.5rem)] w-full max-w-[540px] animate-pop-in overflow-y-auto overscroll-contain rounded-[24px] bg-white shadow-2xl sm:max-h-[calc(100dvh-2rem)]"
+    >
       <div className="relative">
         <button
           type="button"
           onClick={onClose}
           aria-label="关闭"
-          className="absolute -right-1 -top-1 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-slate-100/80 text-slate-500 transition hover:bg-slate-200/80 hover:text-slate-700 active:scale-90"
+          className="absolute right-3.5 top-3.5 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-white/80 text-slate-500 ring-1 ring-slate-200/80 transition hover:bg-slate-100 hover:text-slate-700 active:scale-90"
         >
-          <X size={18} />
+          <X size={16} />
         </button>
 
-        <div className="mb-5 flex items-start justify-between gap-3 pr-9">
+        {/* 头部：标题、说明与实时图标预览 */}
+        <div className="flex items-start justify-between gap-4 rounded-t-[24px] bg-gradient-to-br from-slate-50 via-white to-accent-soft/50 px-5 pb-4 pt-5 pr-16 sm:px-6 sm:pr-16">
           <div className="min-w-0">
             <h2 id="node-dialog-title" className="text-[19px] font-semibold tracking-tight text-slate-900">
               {node ? '编辑图标' : '添加图标'}
             </h2>
-            {type === 'link' && (
-              <p className="mt-1 text-xs leading-relaxed text-slate-400">
-                可同时配置外网V4、外网V6、局域网、组网地址，右键图标分别打开或复制
-              </p>
-            )}
+            <p className="mt-1 text-xs leading-relaxed text-slate-400">
+              {type === 'link'
+                ? '可同时配置外网V4、外网V6、局域网、组网地址，右键图标分别打开或复制'
+                : '文件夹可收纳链接图标，拖到文件夹或文件夹面板即可移入'}
+            </p>
           </div>
           {type === 'link' && (
-            <div className="flex shrink-0 flex-col items-center gap-1.5">
+            <div className="flex shrink-0 flex-col items-center gap-1">
               {hasPreview ? (
                 <BuiltinIcon
                   name={name || '?'}
@@ -258,12 +289,12 @@ export function NodeDialog({ open, node, onClose, onBrowse }: Props) {
                   iconUrl={iconUrl}
                   iconRef={iconType === 'upload' ? iconRef : undefined}
                   siteUrl={previewUrl}
-                  size={44}
-                  radius={13}
+                  size={48}
+                  radius={14}
                 />
               ) : (
-                <span className="flex h-11 w-11 items-center justify-center rounded-[13px] border border-dashed border-slate-300 bg-slate-50 text-slate-300">
-                  <ImageIcon size={18} strokeWidth={1.8} />
+                <span className="flex h-12 w-12 items-center justify-center rounded-[14px] border border-dashed border-slate-300 bg-white/70 text-slate-300">
+                  <ImageIcon size={19} strokeWidth={1.8} />
                 </span>
               )}
               <span className="text-[10px] leading-none text-slate-400">预览</span>
@@ -271,184 +302,217 @@ export function NodeDialog({ open, node, onClose, onBrowse }: Props) {
           )}
         </div>
 
-        {!node && onBrowse && (
-          <button
-            type="button"
-            onClick={onBrowse}
-            className="mb-4 flex w-full items-center justify-between gap-2 rounded-xl border border-accent/20 bg-accent-soft px-3.5 py-2.5 text-left text-[13px] font-medium text-accent transition hover:brightness-[0.98] active:scale-[0.99]"
-          >
-            <span className="flex items-center gap-2">
-              <Compass size={15.5} strokeWidth={2} />
-              从网址导航选择常用网站
-            </span>
-            <ChevronRight size={16} className="shrink-0 opacity-70" />
-          </button>
-        )}
-
-        <label className={LABEL}>
-          类型
-          <select
-            value={type}
-            onChange={(e) => {
-              setType(e.target.value as Node['type']);
-              setFormError(null);
-              setUrlInvalid(false);
-            }}
-            className={INPUT}
-          >
-            <option value="link">链接</option>
-            <option value="folder">文件夹</option>
-          </select>
-        </label>
-
-        <label className={LABEL}>
-          名称
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            autoFocus
-            placeholder={type === 'folder' ? '例如：NAS 服务' : '例如：GitHub'}
-            className={INPUT}
-          />
-        </label>
-
-        {type === 'link' ? (
-          <>
-            <AddressScopeField
-              scope={scope}
-              filled={filledMap}
-              onScopeChange={changeScope}
-              onSuggestScope={(next) => {
-                setUrls((prev) =>
-                  prev[next].trim() ? prev : { ...prev, [scope]: '', [next]: prev[scope] },
-                );
-                setScope(next);
-                setUrlInvalid(false);
-                setFormError(null);
-              }}
-              url={url}
-              onUrlChange={changeUrl}
-              invalid={urlInvalid}
-              configuredBase={configuredBase}
-              onUseConfiguredBase={(base) => changeUrl(base)}
-            />
-
-            {filledCount > 1 && (
-              <p className="-mt-1.5 mb-3 rounded-xl bg-slate-50 px-3 py-2 text-[11px] leading-relaxed text-slate-400">
-                已配置 {filledCount} 个地址；右键图标可在「打开 / 复制链接」中选择外网V4、外网V6、局域网、组网地址。
-              </p>
-            )}
-
-            <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label className="block text-[13px] font-medium text-slate-600">
-                图标来源
-                <select
-                  value={iconType}
-                  onChange={(e) => setIconType(e.target.value as IconType)}
-                  className={INPUT}
-                >
-                  <option value="builtin">内置 / 首字母</option>
-                  <option value="favicon">外部 favicon</option>
-                  <option value="upload">上传图标</option>
-                </select>
-              </label>
-              {iconType === 'upload' ? (
-                <div className="block text-[13px] font-medium text-slate-600">
-                  本地图片
-                  <label className={`${INPUT} flex cursor-pointer items-center justify-between gap-2`}>
-                    <span className="truncate text-slate-500">
-                      {uploading ? '上传中…' : iconRef ? '已上传 · 点击可更换' : '选择图片（≤512KB）'}
-                    </span>
-                    <input
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
-                      className="hidden"
-                      onChange={(e) => { void pickIcon(e.target.files?.[0]); e.target.value = ''; }}
-                    />
-                  </label>
-                </div>
-              ) : iconType === 'builtin' ? (
-                <label className="block text-[13px] font-medium text-slate-600">
-                  内置图标名
-                  <input
-                    value={iconName}
-                    onChange={(e) => setIconName(e.target.value)}
-                    list="builtin-icon-options"
-                    placeholder="留空则用首字母"
-                    className={INPUT}
-                  />
-                  <datalist id="builtin-icon-options">
-                    {builtinIconKeys.map((k) => (
-                      <option key={k} value={k} />
-                    ))}
-                  </datalist>
-                </label>
-              ) : (
-                <label className="block text-[13px] font-medium text-slate-600">
-                  favicon URL
-                  <input
-                    value={iconUrl}
-                    onChange={(e) => setIconUrl(e.target.value)}
-                    placeholder="留空自动用站点 favicon"
-                    className={INPUT}
-                  />
-                </label>
-              )}
-            </div>
-
-            {/* 根据填写的地址自动抓取站点图标（favicon / apple-touch-icon / og:image） */}
+        <div className="space-y-4 px-5 pb-4 pt-4 sm:px-6">
+          {!node && onBrowse && (
             <button
               type="button"
-              onClick={() => void fetchFromUrl()}
-              disabled={fetching || !previewUrl}
-              className="mb-2 flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-accent/35 bg-accent-soft/60 px-3.5 py-2.5 text-[13px] font-medium text-accent transition hover:bg-accent-soft active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
+              onClick={onBrowse}
+              className="flex w-full items-center justify-between gap-2 rounded-xl border border-accent/20 bg-accent-soft px-3.5 py-2.5 text-left text-[13px] font-medium text-accent transition hover:brightness-[0.98] active:scale-[0.99]"
             >
-              {fetching ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
-              {fetching ? '正在抓取图标…' : '根据地址抓取图标'}
+              <span className="flex items-center gap-2">
+                <Compass size={15.5} strokeWidth={2} />
+                从网址导航选择常用网站
+              </span>
+              <ChevronRight size={16} className="shrink-0 opacity-70" />
             </button>
-            {fetchSource && (
-              <p className="-mt-0.5 mb-3 truncate text-[11px] text-emerald-600" title={fetchSource}>
-                已抓取并保存图标 · {fetchSource}
-              </p>
-            )}
-            {fetchError && (
-              <p className="-mt-0.5 mb-3 text-[11px] text-red-500">{fetchError}</p>
-            )}
-            {!previewUrl && type === 'link' && (
-              <p className="-mt-0.5 mb-3 text-[11px] text-slate-400">填写访问地址后可按地址抓取图标</p>
-            )}
+          )}
 
-            {iconType === 'favicon' && (
-              <p className="-mt-1 mb-3 text-[11px] leading-relaxed text-slate-400">
-                留空时会尝试加载站点根目录的 /favicon.ico；局域网 / 组网站点需当前设备可访问，加载失败自动降级为首字母图标。
-              </p>
-            )}
-            {iconType === 'upload' && (
-              <p className="-mt-1 mb-3 text-[11px] leading-relaxed text-slate-400">
-                上传的图标保存在本机服务端、按内容哈希去重，不纳入 WebDAV 同步；其它设备缺少该文件时会自动降级为首字母图标。
-              </p>
-            )}
-            {uploadError && (
-              <p className="-mt-1 mb-3 text-[11px] text-red-500">{uploadError}</p>
-            )}
-          </>
-        ) : (
-          <p className="mb-4 rounded-xl bg-slate-50 px-3.5 py-2.5 text-[12px] leading-relaxed text-slate-500">
-            文件夹可收纳链接图标：把图标拖到文件夹或文件夹面板上即可移入。合并新文件夹请右键根级链接图标选择「合并为文件夹…」。
-          </p>
-        )}
+          {/* 基础信息：类型切换 + 名称 */}
+          <section className={SECTION}>
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <span className={LABEL}>类型</span>
+              <div className="flex rounded-xl bg-slate-200/70 p-1" role="group" aria-label="类型">
+                {TYPE_OPTIONS.map((opt) => {
+                  const OptIcon = opt.icon;
+                  const active = type === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        setType(opt.value);
+                        setFormError(null);
+                        setUrlInvalid(false);
+                      }}
+                      className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3.5 text-[13px] font-medium transition ${
+                        active
+                          ? 'bg-white text-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.12)]'
+                          : 'text-slate-500 hover:text-slate-700'
+                      }`}
+                    >
+                      <OptIcon size={14} strokeWidth={2} />
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <label className={LABEL}>
+              名称
+              <input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                autoFocus
+                placeholder={type === 'folder' ? '例如：NAS 服务' : '例如：GitHub'}
+                className={INPUT}
+              />
+            </label>
+          </section>
 
-        {shownError && (
-          <div role="alert" className="mb-3 rounded-xl bg-red-50 px-3.5 py-2.5 text-[13px] text-red-600 ring-1 ring-red-100">
-            {shownError}
-          </div>
-        )}
+          {type === 'link' ? (
+            <>
+              <section className="rounded-2xl border border-slate-200/80 bg-white p-4 pb-1">
+                <AddressScopeField
+                  scope={scope}
+                  filled={filledMap}
+                  onScopeChange={changeScope}
+                  onSuggestScope={(next) => {
+                    setUrls((prev) =>
+                      prev[next].trim() ? prev : { ...prev, [scope]: '', [next]: prev[scope] },
+                    );
+                    setScope(next);
+                    setUrlInvalid(false);
+                    setFormError(null);
+                  }}
+                  url={url}
+                  onUrlChange={changeUrl}
+                  invalid={urlInvalid}
+                  configuredBase={configuredBase}
+                  onUseConfiguredBase={(base) => changeUrl(base)}
+                />
 
-        <div className="mt-1 flex items-center gap-2.5 border-t border-slate-100 pt-3.5">
+                {filledCount > 1 && (
+                  <p className="-mt-1.5 mb-3 rounded-xl bg-slate-50 px-3 py-2 text-[11px] leading-relaxed text-slate-400">
+                    已配置 {filledCount} 个地址；右键图标可在「打开 / 复制链接」中选择外网V4、外网V6、局域网、组网地址。
+                  </p>
+                )}
+              </section>
+
+              {/* 图标设置 */}
+              <section className={SECTION}>
+                <div className="mb-3 flex items-center justify-between gap-3">
+                  <span className={LABEL}>图标来源</span>
+                  <div className="flex rounded-xl bg-slate-200/70 p-1" role="group" aria-label="图标来源">
+                    {ICON_SOURCE_OPTIONS.map((opt) => {
+                      const active = iconType === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          aria-pressed={active}
+                          title={opt.full}
+                          onClick={() => setIconType(opt.value)}
+                          className={`inline-flex h-8 items-center rounded-lg px-3 text-[13px] font-medium transition ${
+                            active
+                              ? 'bg-white text-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.12)]'
+                              : 'text-slate-500 hover:text-slate-700'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {iconType === 'upload' ? (
+                  <div className="mb-3">
+                    <span className={LABEL}>本地图片</span>
+                    <label className={`${INPUT} flex cursor-pointer items-center justify-between gap-2`}>
+                      <span className="truncate text-slate-500">
+                        {uploading ? '上传中…' : iconRef ? '已上传 · 点击可更换' : '选择图片（≤512KB）'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+                        className="hidden"
+                        onChange={(e) => { void pickIcon(e.target.files?.[0]); e.target.value = ''; }}
+                      />
+                    </label>
+                  </div>
+                ) : iconType === 'builtin' ? (
+                  <label className={`${LABEL} mb-3`}>
+                    内置图标名
+                    <input
+                      value={iconName}
+                      onChange={(e) => setIconName(e.target.value)}
+                      list="builtin-icon-options"
+                      placeholder="留空则用首字母"
+                      className={INPUT}
+                    />
+                    <datalist id="builtin-icon-options">
+                      {builtinIconKeys.map((k) => (
+                        <option key={k} value={k} />
+                      ))}
+                    </datalist>
+                  </label>
+                ) : (
+                  <label className={`${LABEL} mb-3`}>
+                    favicon URL
+                    <input
+                      value={iconUrl}
+                      onChange={(e) => setIconUrl(e.target.value)}
+                      placeholder="留空自动用站点 favicon"
+                      className={INPUT}
+                    />
+                  </label>
+                )}
+
+                {/* 根据填写的地址自动抓取站点图标（favicon / apple-touch-icon / og:image） */}
+                <button
+                  type="button"
+                  onClick={() => void fetchFromUrl()}
+                  disabled={fetching || !previewUrl}
+                  className="mb-2 flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-accent/35 bg-accent-soft/60 px-3.5 py-2.5 text-[13px] font-medium text-accent transition hover:bg-accent-soft active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {fetching ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
+                  {fetching ? '正在抓取图标…' : '根据地址抓取图标'}
+                </button>
+                {fetchSource && (
+                  <p className="-mt-0.5 mb-2 truncate text-[11px] text-emerald-600" title={fetchSource}>
+                    已抓取并保存图标 · {fetchSource}
+                  </p>
+                )}
+                {fetchError && (
+                  <p className="-mt-0.5 mb-2 text-[11px] text-red-500">{fetchError}</p>
+                )}
+                {!previewUrl && (
+                  <p className="-mt-0.5 mb-2 text-[11px] text-slate-400">填写访问地址后可按地址抓取图标</p>
+                )}
+                {iconType === 'favicon' && (
+                  <p className="-mt-1 mb-2 text-[11px] leading-relaxed text-slate-400">
+                    留空时会尝试加载站点根目录的 /favicon.ico；局域网 / 组网站点需当前设备可访问，加载失败自动降级为首字母图标。
+                  </p>
+                )}
+                {iconType === 'upload' && (
+                  <p className="-mt-1 mb-2 text-[11px] leading-relaxed text-slate-400">
+                    上传的图标保存在本机服务端、按内容哈希去重，不纳入 WebDAV 同步；其它设备缺少该文件时会自动降级为首字母图标。
+                  </p>
+                )}
+                {uploadError && (
+                  <p className="-mt-1 mb-2 text-[11px] text-red-500">{uploadError}</p>
+                )}
+              </section>
+            </>
+          ) : (
+            <p className="rounded-2xl border border-slate-200/80 bg-slate-50/60 px-4 py-3 text-[12px] leading-relaxed text-slate-500">
+              文件夹可收纳链接图标：把图标拖到文件夹或文件夹面板上即可移入。合并新文件夹请右键根级链接图标选择「合并为文件夹…」。
+            </p>
+          )}
+
+          {shownError && (
+            <div role="alert" className="rounded-xl bg-red-50 px-3.5 py-2.5 text-[13px] text-red-600 ring-1 ring-red-100">
+              {shownError}
+            </div>
+          )}
+        </div>
+
+        <div className="sticky bottom-0 flex items-center justify-end gap-2.5 rounded-b-[24px] border-t border-slate-100 bg-white/95 px-5 py-3.5 backdrop-blur sm:px-6">
           <button
             type="button"
             onClick={onClose}
-            className="h-11 flex-1 rounded-xl bg-slate-100 px-4 text-sm font-medium text-slate-600 transition hover:bg-slate-200/70 active:scale-[0.98] sm:h-10 sm:flex-none sm:bg-transparent sm:hover:bg-slate-100"
+            className="h-10 rounded-xl px-4 text-sm font-medium text-slate-600 transition hover:bg-slate-100 active:scale-[0.98]"
           >
             取消
           </button>
@@ -456,8 +520,9 @@ export function NodeDialog({ open, node, onClose, onBrowse }: Props) {
             type="button"
             onClick={() => void submit()}
             disabled={saving || !name.trim()}
-            className="h-11 flex-1 rounded-xl bg-accent px-5 text-sm font-medium text-white shadow-[0_8px_20px_-10px_var(--accent)] transition hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none sm:h-10 sm:flex-none"
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-accent px-5 text-sm font-medium text-white shadow-[0_8px_20px_-10px_var(--accent)] transition hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none"
           >
+            {saving && <Loader2 size={14} className="animate-spin" />}
             {saving ? '保存中…' : '保存'}
           </button>
         </div>

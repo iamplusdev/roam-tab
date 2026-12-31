@@ -1,8 +1,9 @@
+import { memo } from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { Folder, MoreHorizontal, Move, X } from 'lucide-react';
 import type { Node } from '@roamtab/shared';
 import { useAppStore } from '../store/useAppStore';
-import { BuiltinIcon, hexToRgba, type IconBackgroundOverride } from './BuiltinIcon';
+import { BuiltinIcon, hexToRgba, isLightColor, type IconBackgroundOverride } from './BuiltinIcon';
 
 export type TileDropState = 'candidate' | 'into' | null;
 
@@ -133,15 +134,30 @@ export function TileContent({
     </div>
   );
 
+  // 名称底部加一层淡淡的模糊底衬：浅色 / 高亮壁纸上文字也能看清；文件夹面板内是浅色玻璃底，用浅色底衬
+  const lightText = isLightColor(icons.labelColor);
+  const labelPillStyle = onGlass
+    ? {
+        backgroundColor: 'rgba(255,255,255,0.55)',
+        WebkitBackdropFilter: 'blur(6px)',
+        backdropFilter: 'blur(6px)',
+      }
+    : {
+        backgroundColor: lightText ? 'rgba(15,23,42,0.32)' : 'rgba(255,255,255,0.55)',
+        WebkitBackdropFilter: 'blur(6px)',
+        backdropFilter: 'blur(6px)',
+      };
   const labelStyle = onGlass
     ? {
         fontSize: icons.labelSize,
         color: '#0f172a',
+        ...labelPillStyle,
       }
     : {
         fontSize: icons.labelSize,
         color: icons.labelColor,
-        textShadow: '0 1px 2px rgba(8,30,55,0.6)',
+        textShadow: lightText ? '0 1px 2px rgba(8,30,55,0.55)' : undefined,
+        ...labelPillStyle,
       };
 
   if (isList) {
@@ -149,7 +165,7 @@ export function TileContent({
       <div className="relative flex w-full flex-row items-center gap-3">
         {iconBox}
         {icons.showLabel && !iconOnly && (
-          <span style={labelStyle} className="min-w-0 flex-1 truncate text-left font-medium">
+          <span data-tile-label="" style={labelStyle} className="min-w-0 max-w-full truncate rounded-md px-1.5 text-left font-medium">
             {node.name}
           </span>
         )}
@@ -164,8 +180,9 @@ export function TileContent({
         {iconBox}
         {icons.showLabel && !iconOnly && (
           <span
+            data-tile-label=""
             style={{ ...labelStyle, maxWidth: `calc(100% + ${icons.gapX + 2}px)` }}
-            className="mt-1 truncate text-center font-medium leading-tight"
+            className="mt-1 truncate rounded-md px-1.5 text-center font-medium leading-tight"
           >
             {node.name}
           </span>
@@ -181,8 +198,9 @@ export function TileContent({
       {iconBox}
       {icons.showLabel && !iconOnly && (
         <span
+          data-tile-label=""
           style={{ ...labelStyle, maxWidth: 'calc(100% + 12px)' }}
-          className="mt-1 truncate text-center font-medium leading-tight"
+          className="mt-1 truncate rounded-md px-1.5 text-center font-medium leading-tight"
         >
           {node.name}
         </span>
@@ -192,7 +210,7 @@ export function TileContent({
   );
 }
 
-export function SortableTile({
+export const SortableTile = memo(function SortableTile({
   node,
   childNodes,
   onGlass = false,
@@ -274,18 +292,24 @@ export function SortableTile({
           </span>
         )}
         {isDragging ? (
-          <span
+          // 原位：整格虚线边框 + 图标虚影，直观看出图标占据的盒子大小与位置
+          <div
             aria-hidden
             data-drag-source=""
-            className={`pointer-events-none block shrink-0 border border-white/25 bg-slate-500/40 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)] backdrop-blur-sm ${
-              layout === 'list' ? '' : 'mx-auto'
+            className={`pointer-events-none flex h-full w-full items-center rounded-2xl border-2 border-dashed border-white/60 bg-white/[0.08] ${
+              layout === 'list' ? 'justify-start px-3' : 'justify-center'
             }`}
-            style={{
-              width: iconSize,
-              height: iconSize,
-              borderRadius: icons.shape === 'circle' ? iconSize / 2 : icons.radius,
-            }}
-          />
+          >
+            <span className="pointer-events-none block opacity-35">
+              <TileContent
+                node={node}
+                childNodes={childNodes}
+                onGlass={onGlass}
+                onToggleFolder={() => undefined}
+                iconOnly
+              />
+            </span>
+          </div>
         ) : (
           <TileContent
             node={node}
@@ -368,3 +392,4 @@ export function SortableTile({
     </div>
   );
 }
+);

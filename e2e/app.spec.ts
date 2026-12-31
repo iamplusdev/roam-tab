@@ -664,6 +664,29 @@ test.describe('RoamTab 核心链路', () => {
       // 拖到另一个链接图标上并停留 1.2s 后松手：只移动位置，不合并为文件夹
       await dragTo(a.id, await center(b.id));
       await expect(page.getByText('松开移动到此')).toBeVisible({ timeout: 2000 });
+      // 拖拽提示：整格虚线边框（盒子大小）+ 图标位置虚影；原位同样显示虚线框与图标虚影
+      await expect(page.locator('[data-drop-hint]')).toHaveCSS('opacity', '1');
+      const dragVisual = await page.evaluate(() => {
+        const frame = document.querySelector<HTMLElement>('[data-drop-hint-frame]')!.getBoundingClientRect();
+        const ghostEl = document.querySelector<HTMLElement>('[data-drop-hint-ghost]')!;
+        const ghost = ghostEl.getBoundingClientRect();
+        const source = document.querySelector<HTMLElement>('[data-drag-source]')!.getBoundingClientRect();
+        return {
+          frameW: frame.width,
+          frameH: frame.height,
+          ghostW: ghost.width,
+          ghostH: ghost.height,
+          ghostHasIcon: Boolean(ghostEl.querySelector('[data-icon-box]')),
+          sourceW: source.width,
+          sourceH: source.height,
+        };
+      });
+      expect(dragVisual.ghostHasIcon).toBe(true);
+      // 盒子边框是整格（图标 + 名称区域），比图标虚影更高；图标虚影与图标本身等宽
+      expect(dragVisual.frameW).toBeGreaterThanOrEqual(dragVisual.ghostW);
+      expect(dragVisual.frameH).toBeGreaterThan(dragVisual.ghostH);
+      expect(dragVisual.sourceW).toBeGreaterThanOrEqual(dragVisual.ghostW);
+      expect(dragVisual.sourceH).toBeGreaterThanOrEqual(dragVisual.ghostH);
       await page.waitForTimeout(1200);
       await page.mouse.up();
       await page.waitForTimeout(400);
@@ -748,6 +771,63 @@ test.describe('RoamTab 核心链路', () => {
       await request.put('/api/settings', {
         data: { icons: { size: 46, gapX: 8, gapY: 8, maxWidth: 1100, maxWidthUnit: 'px' } },
       });
+    }
+  });
+
+  test('图标编辑：表单分段选择、保存即时生效且不触发自身 SSE 全量刷新、名称带模糊底衬', async ({ page, request }) => {
+    const created = await request.post('/api/nodes', {
+      data: { name: '编辑优化', type: 'link', url: 'https://edit-opt.example.com' },
+    });
+    const node = (await created.json()) as { id: string };
+    try {
+      await page.goto('/');
+      const tile = page.locator(`[data-tile="${node.id}"]`);
+      await expect(tile).toBeVisible();
+
+      // 图标名称底部有半透明模糊底衬，浅色 / 高亮壁纸上也清晰
+      const labelStyle = await tile.locator('[data-tile-label]').evaluate((el) => {
+        const cs = getComputedStyle(el);
+        return {
+          backdrop: cs.backdropFilter || (cs as unknown as { webkitBackdropFilter?: string }).webkitBackdropFilter || '',
+          bg: cs.backgroundColor,
+        };
+      });
+      expect(labelStyle.backdrop).toContain('blur');
+      expect(labelStyle.bg).not.toBe('rgba(0, 0, 0, 0)');
+
+      // 编辑弹窗：类型与图标来源改为分段选择
+      await tile.click({ button: 'right' });
+      await page.getByRole('menuitem', { name: '编辑信息' }).click();
+      const dialog = page.getByRole('dialog', { name: '编辑图标' });
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByRole('button', { name: '链接', exact: true })).toHaveAttribute('aria-pressed', 'true');
+      await expect(dialog.getByRole('button', { name: '文件夹', exact: true })).toBeVisible();
+      await expect(dialog.getByRole('button', { name: '内置', exact: true })).toHaveAttribute('aria-pressed', 'true');
+      await expect(dialog.getByRole('button', { name: 'Favicon', exact: true })).toBeVisible();
+      await expect(dialog.getByRole('button', { name: '上传', exact: true })).toBeVisible();
+
+      // 保存：本地乐观更新即时生效；自身写操作产生的 SSE 回声应被忽略，不再全量拉取节点与设置
+      const calls: string[] = [];
+      const onReq = (req: import('@playwright/test').Request) => {
+        if (req.url().includes('/api/')) calls.push(`${req.method()} ${new URL(req.url()).pathname}`);
+      };
+      page.on('request', onReq);
+      await dialog.getByLabel('名称').fill('编辑优化改名');
+      await dialog.getByRole('button', { name: '保存', exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(tile).toContainText('编辑优化改名');
+      await page.waitForTimeout(900);
+      page.off('request', onReq);
+      expect(calls.filter((c) => c.startsWith('PATCH /api/nodes/'))).toHaveLength(1);
+      expect(calls.some((c) => c === 'GET /api/nodes' || c === 'GET /api/settings')).toBe(false);
+      await expect
+        .poll(async () => {
+          const list = (await (await request.get('/api/nodes')).json()) as Array<{ id: string; name: string }>;
+          return list.find((n) => n.id === node.id)?.name;
+        })
+        .toBe('编辑优化改名');
+    } finally {
+      await request.delete(`/api/nodes/${node.id}`);
     }
   });
 

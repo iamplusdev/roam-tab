@@ -83,6 +83,20 @@ const BASE = (() => {
   return `${base}api`.replace(/\/$/, '');
 })();
 
+/** 当前标签页的客户端标识：随写请求上报，服务端广播变更时带回，前端据此忽略自己触发的 SSE 回声 */
+const CLIENT_ID = (() => {
+  try {
+    if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
+  } catch {
+    // 忽略：非安全上下文下 randomUUID 可能不可用
+  }
+  return `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+})();
+
+export function getClientId(): string {
+  return CLIENT_ID;
+}
+
 /** 可选 API 访问令牌：服务端设置 ROAMTAB_API_TOKEN 时，每个设备在此保存一次 */
 const TOKEN_KEY = 'roamtab.apiToken';
 export const AUTH_REQUIRED_EVENT = 'roamtab:auth-required';
@@ -134,6 +148,7 @@ async function rawRequest<T>(path: string, init?: RequestInit): Promise<T> {
       // 仅在有请求体时声明 JSON，避免 DELETE/无 body 的 POST 被服务端以空 JSON 拒收
       ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      'X-RoamTab-Client': CLIENT_ID,
       ...(init?.headers ?? {}),
     },
   });
