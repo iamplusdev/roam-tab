@@ -65,7 +65,7 @@ export const WidgetTile = memo(function WidgetTile({
           <div
             aria-hidden
             data-drag-source=""
-            className="pointer-events-none relative block h-full w-full rounded-[18px] border-2 border-dashed border-white/60 bg-white/[0.08] p-1"
+            className="pointer-events-none relative block h-full w-full rounded-[18px] border-2 border-dashed border-white/90 bg-slate-900/20 p-1 shadow-[0_0_0_1px_rgba(15,23,42,0.35)]"
           >
             <span className="block h-full w-full rounded-[14px] bg-slate-500/30 backdrop-blur-sm" />
           </div>

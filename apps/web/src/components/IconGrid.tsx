@@ -676,8 +676,11 @@ export function IconGrid() {
       }
     }
 
+    // 根级排序只在当前分组内进行（orderIndex 按分组独立计数），避免把其它分组的图标算进格子集合
     const childrenSorted = (parentId: string | null): Node[] =>
-      nodes.filter((n) => n.parentId === parentId).sort(byOrder);
+      nodes
+        .filter((n) => n.parentId === parentId && (parentId !== null || groupOf(n) === activeGroupKey))
+        .sort(byOrder);
 
     const oldParent = activeNode.parentId;
     const sameParent = oldParent === targetParent;
@@ -772,7 +775,11 @@ export function IconGrid() {
       const compacted = new Map<string, { id: string; parentId: string | null; orderIndex: number }>();
       for (const p of parents) {
         const list = nodes
-          .filter((n) => (movedParent.get(n.id) ?? n.parentId) === p)
+          .filter(
+            (n) =>
+              (movedParent.get(n.id) ?? n.parentId) === p &&
+              (p !== null || groupOf(n) === activeGroupKey),
+          )
           .sort(
             (a, b) =>
               (finalOrder.get(a.id) ?? a.orderIndex) - (finalOrder.get(b.id) ?? b.orderIndex) ||
@@ -804,16 +811,21 @@ export function IconGrid() {
     prevFreeLayoutRef.current = freeLayout;
     if (freeLayout) return;
     const state = useAppStore.getState();
-    const byParent = new Map<string | null, Node[]>();
+    const known = new Set(state.settings.groups.map((g) => g.id));
+    const fallback = state.settings.groups[0]?.id ?? DEFAULT_GROUP_ID;
+    const groupKeyOf = (n: Node) => (n.groupId && known.has(n.groupId) ? n.groupId : fallback);
+    const byParent = new Map<string, { parentId: string | null; list: Node[] }>();
     for (const n of state.nodes) {
-      const key = n.parentId;
-      if (!byParent.has(key)) byParent.set(key, []);
-      byParent.get(key)!.push(n);
+      // 根级按分组独立整理（orderIndex 按分组计数），文件夹内按所属文件夹
+      const key = n.parentId === null ? `root:${groupKeyOf(n)}` : n.parentId;
+      const bucket = byParent.get(key) ?? { parentId: n.parentId, list: [] };
+      bucket.list.push(n);
+      byParent.set(key, bucket);
     }
     const items: Array<{ id: string; parentId: string | null; orderIndex: number }> = [];
-    for (const [parent, list] of byParent) {
+    for (const { parentId, list } of byParent.values()) {
       list.sort(byOrder).forEach((n, i) => {
-        if (n.orderIndex !== i) items.push({ id: n.id, parentId: parent, orderIndex: i });
+        if (n.orderIndex !== i) items.push({ id: n.id, parentId, orderIndex: i });
       });
     }
     if (items.length > 0) void state.reorderNodes(items);
@@ -947,7 +959,7 @@ export function IconGrid() {
       }}
       onDragEnd={(event) => void handleDragEnd(event)}
     >
-      <div ref={gridAreaRef} data-edit-mode={editMode ? '' : undefined}>
+      <div ref={gridAreaRef} data-edit-mode={editMode ? '' : undefined} className="h-full">
         {editMode && (
           <Portal>
             <div
@@ -979,7 +991,7 @@ export function IconGrid() {
             rowGap={rowGap}
             rowH={rowH}
             isList={isList}
-            outerClassName={isList ? 'mx-auto w-full max-w-[620px] px-2 sm:px-6' : 'mx-auto w-full px-2 sm:px-6'}
+            outerClassName={isList ? 'mx-auto h-full w-full max-w-[620px] px-2 sm:px-6' : 'mx-auto h-full w-full px-2 sm:px-6'}
             outerStyle={
               isList
                 ? undefined
@@ -1170,7 +1182,7 @@ export function IconGrid() {
         >
           <div
             data-drop-hint-frame=""
-            className="absolute inset-0 rounded-2xl border-2 border-dashed border-white/70 bg-white/[0.08] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.16)]"
+            className="absolute inset-0 rounded-2xl border-2 border-dashed border-white/90 bg-slate-900/20 shadow-[0_0_0_1px_rgba(15,23,42,0.35),inset_0_0_0_1px_rgba(15,23,42,0.2)]"
           />
           <div ref={dropGhostRef} data-drop-hint-ghost="" className="absolute opacity-40">
             {activeNode &&
@@ -1195,8 +1207,14 @@ export function IconGrid() {
               // 组件：浮起与组件真实尺寸一致的卡片本体，而不是默认图标
               <WidgetDragPreview node={activeNode} />
             ) : (
-              // 普通图标：只浮起图标本身，无玻璃背板、无名称，配合原位置与落点的灰色占位块
-              <div data-drag-ghost="" className="pointer-events-none flex h-full w-full scale-110 items-center justify-center drop-shadow-[0_18px_26px_rgba(4,18,38,0.45)]">
+              // 普通图标：浮起的本体同样带整格虚线边框（盒子大小 = 图标 + 名称区域），
+              // 配合原位与落点的虚影，拖动全程都能看清盒子边界与图标在盒中的位置
+              <div
+                data-drag-ghost=""
+                className={`pointer-events-none flex h-full w-full rounded-2xl border-2 border-dashed border-white/90 bg-slate-900/20 shadow-[0_18px_30px_-14px_rgba(4,18,38,0.65),0_0_0_1px_rgba(15,23,42,0.3)] ${
+                  isList ? 'items-center justify-start px-3' : 'items-start justify-center'
+                }`}
+              >
                 <TileContent
                   node={activeNode}
                   childNodes={childrenOf.get(activeNode.id)}

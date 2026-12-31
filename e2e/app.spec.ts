@@ -651,6 +651,8 @@ test.describe('RoamTab 核心链路', () => {
         orderIndex: number;
       }>;
     try {
+      // 视口加高：图标盒子至少能容下第三行空白区，用于验证拖到空白新行
+      await page.setViewportSize({ width: 1280, height: 1100 });
       await page.goto('/');
       await expect(page.locator(`[data-tile="${a.id}"]`)).toBeVisible();
       // 记录空位原坐标后删除该图标，网格保留空格子
@@ -687,6 +689,25 @@ test.describe('RoamTab 核心链路', () => {
       expect(dragVisual.frameH).toBeGreaterThan(dragVisual.ghostH);
       expect(dragVisual.sourceW).toBeGreaterThanOrEqual(dragVisual.ghostW);
       expect(dragVisual.sourceH).toBeGreaterThanOrEqual(dragVisual.ghostH);
+      // 浮起的拖拽虚影同样带整格虚线边框（盒子 = 图标 + 名称区域），比图标本身更高
+      const dragGhost = await page.evaluate(() => {
+        const el = document.querySelector<HTMLElement>('[data-drag-ghost]')!;
+        const cs = getComputedStyle(el);
+        const rect = el.getBoundingClientRect();
+        const icon = el.querySelector<HTMLElement>('[data-icon-box]')!.getBoundingClientRect();
+        return {
+          borderStyle: cs.borderTopStyle,
+          borderWidth: parseFloat(cs.borderTopWidth),
+          w: rect.width,
+          h: rect.height,
+          iconW: icon.width,
+          iconH: icon.height,
+        };
+      });
+      expect(dragGhost.borderStyle).toBe('dashed');
+      expect(dragGhost.borderWidth).toBeGreaterThanOrEqual(2);
+      expect(dragGhost.w).toBeGreaterThanOrEqual(dragGhost.iconW);
+      expect(dragGhost.h).toBeGreaterThan(dragGhost.iconH);
       await page.waitForTimeout(1200);
       await page.mouse.up();
       await page.waitForTimeout(400);
@@ -704,6 +725,40 @@ test.describe('RoamTab 核心链路', () => {
         .poll(async () => (await listNodes()).find((n) => n.id === c.id)?.orderIndex)
         .toBe(gap.orderIndex);
       expect((await listNodes()).some((n) => n.id !== c.id && n.orderIndex === gap.orderIndex)).toBe(false);
+
+      // 拖到已有行下方的空白新行：网格铺满图标盒子高度，空白行同样可以落位
+      const blankRow = await page.evaluate(() => {
+        const el = document.querySelector<HTMLElement>('[data-grid="root"]')!;
+        const cs = getComputedStyle(el);
+        const tracks = cs.gridTemplateColumns
+          .split(' ')
+          .map((v) => parseFloat(v))
+          .filter((n) => Number.isFinite(n) && n > 0);
+        const colW = tracks[0]!;
+        const colGap = parseFloat(cs.columnGap) || 0;
+        const rowH = parseFloat(cs.gridAutoRows);
+        const rowGap = parseFloat(cs.rowGap) || 0;
+        const r = el.getBoundingClientRect();
+        const totalW = tracks.length * colW + (tracks.length - 1) * colGap;
+        const offsetX = Math.max(0, (r.width - totalW) / 2);
+        const usedBottom = Math.max(
+          ...Array.from(document.querySelectorAll<HTMLElement>('[data-grid-item]')).map(
+            (x) => x.getBoundingClientRect().bottom,
+          ),
+        );
+        const row = Math.round((usedBottom - r.top) / (rowH + rowGap));
+        const y = r.top + row * (rowH + rowGap) + rowH / 2;
+        return { slot: row * tracks.length, x: r.left + offsetX + colW / 2, y, inside: y < r.bottom };
+      });
+      expect(blankRow.inside).toBe(true);
+      await dragTo(a.id, { x: blankRow.x, y: blankRow.y });
+      await expect(page.locator('[data-drop-hint]')).toHaveCSS('opacity', '1');
+      await page.waitForTimeout(120);
+      await page.mouse.up();
+      await expect
+        .poll(async () => (await listNodes()).find((n) => n.id === a.id)?.orderIndex)
+        .toBe(blankRow.slot);
+      expect((await listNodes()).find((n) => n.id === a.id)?.parentId).toBeNull();
 
       // 直接拖到文件夹图标上松手：立即移入文件夹（无需停留）
       await dragTo(c.id, await center(folder.id));

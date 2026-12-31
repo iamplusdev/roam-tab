@@ -296,8 +296,8 @@ export const SortableTile = memo(function SortableTile({
           <div
             aria-hidden
             data-drag-source=""
-            className={`pointer-events-none flex h-full w-full items-center rounded-2xl border-2 border-dashed border-white/60 bg-white/[0.08] ${
-              layout === 'list' ? 'justify-start px-3' : 'justify-center'
+            className={`pointer-events-none flex h-full w-full rounded-2xl border-2 border-dashed border-white/90 bg-slate-900/20 shadow-[0_0_0_1px_rgba(15,23,42,0.35)] ${
+              layout === 'list' ? 'items-center justify-start px-3' : 'items-start justify-center'
             }`}
           >
             <span className="pointer-events-none block opacity-35">
