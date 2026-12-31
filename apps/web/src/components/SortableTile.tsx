@@ -292,24 +292,14 @@ export const SortableTile = memo(function SortableTile({
           </span>
         )}
         {isDragging ? (
-          // 原位：柔和的半透明占位底 + 图标虚影，标出图标占据的盒子大小与位置
+          // 原位：只保留空占位，不再留图标虚影（图标本体由 DragOverlay 浮起）
           <div
             aria-hidden
             data-drag-source=""
             className={`pointer-events-none flex h-full w-full rounded-2xl bg-white/[0.10] ${
               layout === 'list' ? 'items-center justify-start px-3' : 'items-start justify-center'
             }`}
-          >
-            <span className="pointer-events-none block opacity-35">
-              <TileContent
-                node={node}
-                childNodes={childNodes}
-                onGlass={onGlass}
-                onToggleFolder={() => undefined}
-                iconOnly
-              />
-            </span>
-          </div>
+          />
         ) : (
           <TileContent
             node={node}

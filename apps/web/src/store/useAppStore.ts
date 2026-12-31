@@ -101,6 +101,12 @@ function newGroupId(): string {
   return `group-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+// 本地写操作序号：任何写操作（乐观更新 / 设置保存 / 删除等）都会递增。
+// 全量 load() 若在写操作之前发起，返回时数据可能已过期，直接丢弃，避免把刚保存的修改冲掉
+// （典型场景：WebDAV 自动同步完成推送的 SSE 触发 load()，与编辑保存并发）。
+let mutationSeq = 0;
+let loadSeq = 0;
+
 export const useAppStore = create<AppState>((set, get) => ({
   nodes: [],
   settings: DEFAULT_SETTINGS,
@@ -117,9 +123,18 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   load: async (opts) => {
     const silent = opts?.silent === true;
+    const myLoad = ++loadSeq;
+    const startSeq = mutationSeq;
+    // 该次请求是否已过期：出现了更新的一次 load，或等待期间发生了本地写操作
+    const stale = () => myLoad !== loadSeq || startSeq !== mutationSeq;
     try {
       if (!silent) set({ loading: true, error: null });
       const [nodes, settings] = await Promise.all([api.listNodes(), api.getSettings()]);
+      // 过期响应直接丢弃，不能用旧快照盖掉刚保存的图标 / 设置
+      if (stale()) {
+        if (!silent) set({ loading: false });
+        return false;
+      }
       const groups =
         Array.isArray(settings.groups) && settings.groups.length > 0 ? settings.groups : DEFAULT_SETTINGS.groups;
       const saved = get().activeGroupId;
@@ -129,6 +144,11 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ nodes, settings, activeGroupId, loading: false, offline: false });
       return true;
     } catch (err) {
+      // 过期请求出错同样不覆盖当前状态
+      if (stale()) {
+        if (!silent) set({ loading: false });
+        return false;
+      }
       // 需要登录时由账号弹窗承接，不在背景显示离线/报错横幅，也避免展示旧快照
       if ((err as { code?: string }).code === 'SESSION_REQUIRED') {
         set({ loading: false, error: null, offline: false });
@@ -161,6 +181,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   clearError: () => set({ error: null }),
 
   addNode: async (input) => {
+    mutationSeq++;
     try {
       const node = await api.createNode(input);
       set((s) => ({ nodes: [...s.nodes, node], error: null }));
@@ -172,6 +193,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   editNode: async (id, patch) => {
+    mutationSeq++;
     // 乐观更新：先在本地应用修改（弹窗可立即关闭、网格即时变化），请求失败再回滚该节点
     const previous = get().nodes.find((n) => n.id === id);
     if (previous) {
@@ -198,6 +220,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   removeNode: async (id) => {
+    mutationSeq++;
     const snapshot = get().nodes;
     const target = snapshot.find((n) => n.id === id);
     if (!target) return false;
@@ -244,6 +267,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   reorderNodes: async (items) => {
+    mutationSeq++;
     const previous = get().nodes;
     // 乐观更新：先按 items 重排 parentId/orderIndex
     const patchMap = new Map(items.map((i) => [i.id, i]));
@@ -266,6 +290,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   groupNodes: async (sourceId, targetId) => {
+    mutationSeq++;
     try {
       const result = await api.groupNodes(sourceId, targetId);
       set({ nodes: result.nodes, error: null });
@@ -277,6 +302,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   moveNodeToGroup: async (id, groupId) => {
+    mutationSeq++;
     try {
       const result = await api.moveNodeToGroup(id, groupId);
       set({ nodes: result.nodes, error: null });
@@ -288,6 +314,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   ungroupFolder: async (id) => {
+    mutationSeq++;
     try {
       const result = await api.ungroupFolder(id);
       set({ nodes: result.nodes, error: null });
@@ -299,6 +326,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   toggleFolder: async (id) => {
+    mutationSeq++;
     const previous = get().nodes;
     const node = previous.find((n) => n.id === id);
     if (!node) return;
@@ -316,6 +344,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   saveSettings: async (patch) => {
+    mutationSeq++;
     const previous = get().settings;
     // 乐观应用，界面即时响应；以服务端返回为准
     set({ settings: mergeSettings(previous, patch), error: null });
@@ -332,6 +361,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   resetSettings: async () => {
+    mutationSeq++;
     const previous = get().settings;
     // 仅重置外观与行为设置，保留 WebDAV 同步配置与凭据、网络配置，以及用户已建的图标分组
     const patch: SettingsPatch = { ...DEFAULT_SETTINGS };
@@ -377,6 +407,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   importBundle: async (bundle) => {
+    mutationSeq++;
     try {
       const result = await api.importBundle(bundle);
       await get().load({ silent: true });

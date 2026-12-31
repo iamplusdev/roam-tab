@@ -157,6 +157,20 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     accounts,
   }));
 
+  // API 响应禁止浏览器 / WebView / 代理缓存：图标与设置修改保存后，任何后续刷新请求都必须拿到最新数据
+  // （上传的图标 / 壁纸文件按内容哈希寻址，保留各自的长期缓存头）
+  app.addHook('onSend', async (request, reply, payload) => {
+    const url = request.url.split('?')[0];
+    if (
+      url.startsWith(`${basePath}/api/`) &&
+      !url.includes('/api-icons/') &&
+      !url.includes('/api-wallpapers/')
+    ) {
+      reply.header('Cache-Control', 'no-store');
+    }
+    return payload;
+  });
+
   registerAuthRoutes(app, accounts, basePath);
 
   // 写操作成功后广播变更：前端据此按需刷新，取代定时轮询全量数据
