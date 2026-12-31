@@ -666,7 +666,7 @@ test.describe('RoamTab 核心链路', () => {
       // 拖到另一个链接图标上并停留 1.2s 后松手：只移动位置，不合并为文件夹
       await dragTo(a.id, await center(b.id));
       await expect(page.getByText('松开移动到此')).toBeVisible({ timeout: 2000 });
-      // 拖拽提示：整格虚线边框（盒子大小）+ 图标位置虚影；原位同样显示虚线框与图标虚影
+      // 拖拽提示：整格半透明占位底（盒子大小）+ 图标位置虚影；原位同样显示占位底与图标虚影
       await expect(page.locator('[data-drop-hint]')).toHaveCSS('opacity', '1');
       const dragVisual = await page.evaluate(() => {
         const frame = document.querySelector<HTMLElement>('[data-drop-hint-frame]')!.getBoundingClientRect();
@@ -689,14 +689,13 @@ test.describe('RoamTab 核心链路', () => {
       expect(dragVisual.frameH).toBeGreaterThan(dragVisual.ghostH);
       expect(dragVisual.sourceW).toBeGreaterThanOrEqual(dragVisual.ghostW);
       expect(dragVisual.sourceH).toBeGreaterThanOrEqual(dragVisual.ghostH);
-      // 浮起的拖拽虚影同样带整格虚线边框（盒子 = 图标 + 名称区域），比图标本身更高
+      // 浮起的拖拽虚影是柔和的半透明占位底（盒子 = 图标 + 名称区域），比图标本身更高，且不用虚线边框
       const dragGhost = await page.evaluate(() => {
         const el = document.querySelector<HTMLElement>('[data-drag-ghost]')!;
         const cs = getComputedStyle(el);
         const rect = el.getBoundingClientRect();
         const icon = el.querySelector<HTMLElement>('[data-icon-box]')!.getBoundingClientRect();
         return {
-          borderStyle: cs.borderTopStyle,
           borderWidth: parseFloat(cs.borderTopWidth),
           w: rect.width,
           h: rect.height,
@@ -704,8 +703,7 @@ test.describe('RoamTab 核心链路', () => {
           iconH: icon.height,
         };
       });
-      expect(dragGhost.borderStyle).toBe('dashed');
-      expect(dragGhost.borderWidth).toBeGreaterThanOrEqual(2);
+      expect(dragGhost.borderWidth).toBe(0);
       expect(dragGhost.w).toBeGreaterThanOrEqual(dragGhost.iconW);
       expect(dragGhost.h).toBeGreaterThan(dragGhost.iconH);
       await page.waitForTimeout(1200);

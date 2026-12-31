@@ -1171,7 +1171,7 @@ export function IconGrid() {
           />
         ))}
 
-      {/* 拖拽落点提示：整格虚线边框（盒子大小）+ 图标虚影（图标位置） */}
+      {/* 拖拽落点提示：柔和的半透明占位底（盒子大小）+ 图标虚影（图标位置） */}
       <Portal>
         <div
           ref={dropHintRef}
@@ -1182,7 +1182,7 @@ export function IconGrid() {
         >
           <div
             data-drop-hint-frame=""
-            className="absolute inset-0 rounded-2xl border-2 border-dashed border-white/90 bg-slate-900/20 shadow-[0_0_0_1px_rgba(15,23,42,0.35),inset_0_0_0_1px_rgba(15,23,42,0.2)]"
+            className="absolute inset-0 rounded-2xl bg-white/[0.14] shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] backdrop-blur-[2px]"
           />
           <div ref={dropGhostRef} data-drop-hint-ghost="" className="absolute opacity-40">
             {activeNode &&
@@ -1207,11 +1207,11 @@ export function IconGrid() {
               // 组件：浮起与组件真实尺寸一致的卡片本体，而不是默认图标
               <WidgetDragPreview node={activeNode} />
             ) : (
-              // 普通图标：浮起的本体同样带整格虚线边框（盒子大小 = 图标 + 名称区域），
+              // 普通图标：浮起的本体带柔和的半透明占位底（盒子大小 = 图标 + 名称区域），
               // 配合原位与落点的虚影，拖动全程都能看清盒子边界与图标在盒中的位置
               <div
                 data-drag-ghost=""
-                className={`pointer-events-none flex h-full w-full rounded-2xl border-2 border-dashed border-white/90 bg-slate-900/20 shadow-[0_18px_30px_-14px_rgba(4,18,38,0.65),0_0_0_1px_rgba(15,23,42,0.3)] ${
+                className={`pointer-events-none flex h-full w-full rounded-2xl bg-white/[0.10] shadow-[0_18px_30px_-14px_rgba(4,18,38,0.55)] ${
                   isList ? 'items-center justify-start px-3' : 'items-start justify-center'
                 }`}
               >

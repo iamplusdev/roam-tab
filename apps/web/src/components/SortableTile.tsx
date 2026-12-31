@@ -138,14 +138,14 @@ export function TileContent({
   const lightText = isLightColor(icons.labelColor);
   const labelPillStyle = onGlass
     ? {
-        backgroundColor: 'rgba(255,255,255,0.55)',
-        WebkitBackdropFilter: 'blur(6px)',
-        backdropFilter: 'blur(6px)',
+        backgroundColor: 'rgba(255,255,255,0.36)',
+        WebkitBackdropFilter: 'blur(10px)',
+        backdropFilter: 'blur(10px)',
       }
     : {
-        backgroundColor: lightText ? 'rgba(15,23,42,0.32)' : 'rgba(255,255,255,0.55)',
-        WebkitBackdropFilter: 'blur(6px)',
-        backdropFilter: 'blur(6px)',
+        backgroundColor: lightText ? 'rgba(15,23,42,0.16)' : 'rgba(255,255,255,0.30)',
+        WebkitBackdropFilter: 'blur(10px)',
+        backdropFilter: 'blur(10px)',
       };
   const labelStyle = onGlass
     ? {
@@ -292,11 +292,11 @@ export const SortableTile = memo(function SortableTile({
           </span>
         )}
         {isDragging ? (
-          // 原位：整格虚线边框 + 图标虚影，直观看出图标占据的盒子大小与位置
+          // 原位：柔和的半透明占位底 + 图标虚影，标出图标占据的盒子大小与位置
           <div
             aria-hidden
             data-drag-source=""
-            className={`pointer-events-none flex h-full w-full rounded-2xl border-2 border-dashed border-white/90 bg-slate-900/20 shadow-[0_0_0_1px_rgba(15,23,42,0.35)] ${
+            className={`pointer-events-none flex h-full w-full rounded-2xl bg-white/[0.10] ${
               layout === 'list' ? 'items-center justify-start px-3' : 'items-start justify-center'
             }`}
           >

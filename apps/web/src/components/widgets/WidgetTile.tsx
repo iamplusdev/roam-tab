@@ -61,11 +61,11 @@ export const WidgetTile = memo(function WidgetTile({
         className="group relative flex h-full w-full cursor-grab items-stretch justify-stretch rounded-[18px] text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70 active:cursor-grabbing"
       >
         {isDragging ? (
-          // 原位：整格虚线边框 + 组件虚影，组件本体由 DragOverlay 浮起
+          // 原位：柔和的半透明占位底 + 组件虚影，组件本体由 DragOverlay 浮起
           <div
             aria-hidden
             data-drag-source=""
-            className="pointer-events-none relative block h-full w-full rounded-[18px] border-2 border-dashed border-white/90 bg-slate-900/20 p-1 shadow-[0_0_0_1px_rgba(15,23,42,0.35)]"
+            className="pointer-events-none relative block h-full w-full rounded-[18px] bg-white/[0.10] p-1"
           >
             <span className="block h-full w-full rounded-[14px] bg-slate-500/30 backdrop-blur-sm" />
           </div>
