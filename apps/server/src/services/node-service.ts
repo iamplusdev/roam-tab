@@ -242,6 +242,93 @@ export class NodeService {
     return node;
   }
 
+  /**
+   * 合并式导入（不删除现有数据），尽量按备份还原布局：
+   * - 已存在且未删除的节点按重复跳过；同 id 只剩软删除记录时由 create 复活
+   * - 先处理文件夹再处理链接 / 小组件，子节点可挂回备份里的原文件夹（父文件夹缺失时回退根级）
+   * - 保留分组与网格槽位（orderIndex）；槽位已被占用时回退到容器末尾，避免重叠
+   */
+  importNodes(rawNodes: unknown[]): { imported: number; skipped: number; total: number } {
+    type Candidate = Partial<Node> & { id: string; name: string; type: Node['type'] };
+    const candidates: Candidate[] = [];
+    let skipped = 0;
+    for (const raw of rawNodes) {
+      if (!raw || typeof raw !== 'object') {
+        skipped++;
+        continue;
+      }
+      const n = raw as Record<string, unknown>;
+      if (typeof n.id !== 'string' || !n.id) {
+        skipped++;
+        continue;
+      }
+      if (n.type !== 'link' && n.type !== 'folder' && n.type !== 'widget') {
+        skipped++;
+        continue;
+      }
+      if (typeof n.name !== 'string' || !n.name.trim()) {
+        skipped++;
+        continue;
+      }
+      candidates.push({ ...(n as Partial<Node>), id: n.id, name: n.name, type: n.type });
+    }
+    // 文件夹先于其它类型导入，保证子节点能找到父文件夹
+    candidates.sort((a, b) => Number(b.type === 'folder') - Number(a.type === 'folder'));
+
+    let imported = 0;
+    for (const candidate of candidates) {
+      const existing = this.get(candidate.id);
+      if (existing && !existing.deleted) {
+        skipped++;
+        continue;
+      }
+
+      let parentId: string | null = null;
+      if (candidate.type !== 'folder' && typeof candidate.parentId === 'string' && candidate.parentId !== candidate.id) {
+        const parent = this.get(candidate.parentId);
+        if (parent && !parent.deleted && parent.type === 'folder') parentId = parent.id;
+      }
+      const groupId =
+        parentId || typeof candidate.groupId !== 'string' || !candidate.groupId.trim()
+          ? undefined
+          : candidate.groupId.trim();
+      const desiredOrder =
+        typeof candidate.orderIndex === 'number' && Number.isFinite(candidate.orderIndex)
+          ? candidate.orderIndex
+          : undefined;
+      const orderIndex =
+        desiredOrder !== undefined && !this.slotOccupied(parentId, groupId ?? null, desiredOrder)
+          ? desiredOrder
+          : undefined;
+
+      try {
+        this.create({ ...candidate, parentId, groupId, orderIndex });
+        imported++;
+      } catch {
+        skipped++;
+      }
+    }
+    return { imported, skipped, total: rawNodes.length };
+  }
+
+  /** 容器（根级按分组）里该槽位是否已被在用的节点占用 */
+  private slotOccupied(parentId: string | null, rootGroupId: string | null, orderIndex: number): boolean {
+    const rows = this.db
+      .select({ id: nodes.id, groupId: nodes.groupId })
+      .from(nodes)
+      .where(
+        and(
+          eq(nodes.ownerId, this.ownerId),
+          eq(nodes.deleted, false),
+          parentId === null ? isNull(nodes.parentId) : eq(nodes.parentId, parentId),
+          eq(nodes.orderIndex, orderIndex),
+        ),
+      )
+      .all();
+    if (parentId !== null) return rows.length > 0;
+    return rows.some((r) => (r.groupId ?? null) === rootGroupId);
+  }
+
   update(id: string, patch: Partial<Node> & Record<string, unknown>): Node | null {
     const existing = this.get(id);
     if (!existing || existing.deleted) return null;

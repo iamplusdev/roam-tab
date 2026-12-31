@@ -217,41 +217,14 @@ export async function registerApi(app: FastifyInstance, opts: ApiOptions) {
     if (!body || body.schemaVersion !== 1 || !Array.isArray(body.nodes)) {
       return reply.code(400).send({ error: '导入文件格式不正确' });
     }
-    let imported = 0;
-    let skipped = 0;
-    for (const node of body.nodes) {
-      if (!node || typeof node.id !== 'string' || !node.id) {
-        skipped++;
-        continue;
-      }
-      const existing = ns.get(node.id);
-      // 仅“仍然存在”的节点算重复；已删除（只剩软删除墓碑）的同 id 节点交由 create 复活，
-      // 否则清空图标后重新导入同一份备份会被全部跳过
-      if (existing && !existing.deleted) {
-        skipped++;
-        continue;
-      }
-      if (node.type !== 'link' && node.type !== 'folder' && node.type !== 'widget') {
-        skipped++;
-        continue;
-      }
-      try {
-        ns.create({
-          ...node,
-          parentId: null, // 导入后统一挂到根级，避免依赖文件中已被跳过/不存在的父节点
-          orderIndex: undefined,
-        });
-        imported++;
-      } catch {
-        skipped++;
-      }
-    }
+    // 保留备份中的文件夹层级、分组与网格位置（重复节点跳过、同 id 软删除节点复活）
+    const result = ns.importNodes(body.nodes);
     if (body.settings) {
       const merged = mergeSettingsCompat(readSettings(ownerId), body.settings);
       persistSettings(ownerId, merged);
       syncFor(ownerId).startAutoSync();
     }
-    return { imported, skipped, total: body.nodes.length };
+    return result;
   });
 
   // ---------- 本地备份快照（立即备份 / 历史恢复，按账号隔离） ----------

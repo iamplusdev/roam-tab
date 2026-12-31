@@ -1,8 +1,8 @@
 import { and, desc, eq, inArray, lt } from 'drizzle-orm';
 import type {
-  Node, Tombstone, FolderOrder, ConflictLog, SyncSnapshot, SyncMeta,
+  Node, Tombstone, FolderOrder, ConflictLog, SyncSnapshot, SyncMeta, WidgetConfig,
 } from '@roamtab/shared';
-import { mergeSnapshot, normalizeNetworkScope, normalizeNodeUrls } from '@roamtab/shared';
+import { mergeSnapshot, normalizeNetworkScope, normalizeNodeUrls, normalizeWidgetConfig } from '@roamtab/shared';
 import type { DB } from '../db/index.js';
 import { nodes, tombstones, folderOrders, conflictLog, syncState, settings, opQueue } from '../db/schema.js';
 import { HlcGenerator } from '../hlc.js';
@@ -120,7 +120,10 @@ export class SyncService {
           id: n.id, ownerId, type: n.type, parentId: n.parentId, orderIndex: n.orderIndex, name: n.name,
           groupId: n.groupId ?? null,
           url: n.url, network, urlsJson: urls ? JSON.stringify(urls) : null, iconType: n.iconType, iconUrl: n.iconUrl, iconName: n.iconName,
-          iconRef: n.iconRef, isExpanded: n.isExpanded, hlcP: n.hlc.p, hlcC: n.hlc.c, hlcId: n.hlc.id,
+          iconRef: n.iconRef, isExpanded: n.isExpanded ?? true,
+          widgetType: n.widgetType ?? null,
+          widgetConfigJson: n.widgetConfig ? JSON.stringify(n.widgetConfig) : null,
+          hlcP: n.hlc.p, hlcC: n.hlc.c, hlcId: n.hlc.id,
           createdAt: n.createdAt, deleted: n.deleted ?? false, deletedAt: n.deletedAt ?? null,
         }).run();
       }
@@ -405,9 +408,20 @@ function rowToNode(row: typeof nodes.$inferSelect): Node {
     })(),
     iconType: row.iconType ?? undefined, iconUrl: row.iconUrl ?? undefined,
     iconName: row.iconName ?? undefined, iconRef: row.iconRef ?? undefined, isExpanded: row.isExpanded ?? undefined,
+    widgetType: row.widgetType ?? undefined,
+    widgetConfig: parseWidgetConfig(row.widgetConfigJson),
     hlc: { p: row.hlcP, c: row.hlcC, id: row.hlcId }, createdAt: row.createdAt,
     deleted: row.deleted, deletedAt: row.deletedAt ?? undefined,
   };
+}
+
+function parseWidgetConfig(raw: string | null): WidgetConfig | undefined {
+  if (!raw) return undefined;
+  try {
+    return normalizeWidgetConfig(JSON.parse(raw));
+  } catch {
+    return undefined;
+  }
 }
 function rowToTombstone(row: typeof tombstones.$inferSelect): Tombstone {
   return { nodeId: row.nodeId, hlc: { p: row.hlcP, c: row.hlcC, id: row.hlcId }, deletedAt: row.deletedAt };

@@ -94,6 +94,142 @@ describe('导入与恢复：软删除墓碑不再挡住同 id 节点', () => {
     }
   });
 
+  it('导入还原布局：保留文件夹层级、分组、网格槽位、组件配置与图标大小设置', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'roamtab-import-layout-'));
+    const app = await buildApp({ dbPath: join(dir, 'test.db'), dev: true });
+    try {
+      const seed = (await (await app.inject({ method: 'GET', url: '/api/nodes' })).json()) as BundleNode[];
+      for (const node of seed) await app.inject({ method: 'DELETE', url: `/api/nodes/${node.id}` });
+
+      await app.inject({ method: 'PATCH', url: '/api/settings', payload: { icons: { size: 46 } } });
+      const expectedSize = (
+        (await (await app.inject({ method: 'GET', url: '/api/settings' })).json()) as { icons: { size: number } }
+      ).icons.size;
+
+      const folder = (
+        await app.inject({
+          method: 'POST',
+          url: '/api/nodes',
+          payload: { name: '工具', type: 'folder', groupId: 'default', isExpanded: true },
+        })
+      ).json() as { id: string };
+      const child = (
+        await app.inject({
+          method: 'POST',
+          url: '/api/nodes',
+          payload: { name: '子图标', type: 'link', url: 'https://child.example', parentId: folder.id },
+        })
+      ).json() as { id: string };
+      const link = (
+        await app.inject({
+          method: 'POST',
+          url: '/api/nodes',
+          payload: { name: '链接', type: 'link', url: 'https://link.example', groupId: 'default' },
+        })
+      ).json() as { id: string };
+      const widgetPayload = {
+        name: '天气',
+        type: 'widget',
+        widgetType: 'weather',
+        widgetConfig: { size: '4x2', city: '厦门', latitude: 24.48, longitude: 118.08 },
+        groupId: 'default',
+      };
+      const widget = (await app.inject({ method: 'POST', url: '/api/nodes', payload: widgetPayload })).json() as {
+        id: string;
+      };
+
+      // 显式槽位：文件夹 3、链接 7、组件 12；文件夹内子图标 2
+      await app.inject({
+        method: 'POST',
+        url: '/api/nodes/reorder',
+        payload: {
+          items: [
+            { id: folder.id, parentId: null, orderIndex: 3 },
+            { id: link.id, parentId: null, orderIndex: 7 },
+            { id: widget.id, parentId: null, orderIndex: 12 },
+            { id: child.id, parentId: folder.id, orderIndex: 2 },
+          ],
+        },
+      });
+      const before = (await (await app.inject({ method: 'GET', url: '/api/nodes' })).json()) as Array<
+        BundleNode & {
+          parentId: string | null;
+          orderIndex: number;
+          groupId?: string;
+          widgetType?: string;
+          widgetConfig?: Record<string, unknown>;
+        }
+      >;
+      const bundle = (await app.inject({ method: 'GET', url: '/api/export' })).json() as {
+        schemaVersion: number;
+        nodes: typeof before;
+        settings: { icons: { size: number } };
+      };
+      expect(bundle.settings.icons.size).toBe(expectedSize);
+      const bundledWidget = bundle.nodes.find((n) => n.id === widget.id);
+      expect(bundledWidget?.widgetType).toBe('weather');
+      expect(bundledWidget?.widgetConfig).toEqual(widgetPayload.widgetConfig);
+
+      // 清空并改掉设置，再导入同一份备份
+      for (const node of before) await app.inject({ method: 'DELETE', url: `/api/nodes/${node.id}` });
+      await app.inject({ method: 'PATCH', url: '/api/settings', payload: { icons: { size: 72 } } });
+
+      const imported = await app.inject({
+        method: 'POST',
+        url: '/api/import',
+        payload: { schemaVersion: bundle.schemaVersion, nodes: bundle.nodes, settings: bundle.settings },
+      });
+      expect(imported.json()).toEqual({ imported: 4, skipped: 0, total: 4 });
+
+      const after = (await (await app.inject({ method: 'GET', url: '/api/nodes' })).json()) as typeof before;
+      const pick = (list: typeof before) =>
+        list
+          .map((n) => ({
+            id: n.id,
+            parentId: n.parentId,
+            orderIndex: n.orderIndex,
+            groupId: n.groupId,
+            widgetType: n.widgetType,
+            widgetConfig: n.widgetConfig,
+          }))
+          .sort((a, b) => a.id.localeCompare(b.id));
+      expect(pick(after)).toEqual(pick(before));
+      expect(after.find((n) => n.id === child.id)?.parentId).toBe(folder.id);
+      expect(after.find((n) => n.id === folder.id)?.orderIndex).toBe(3);
+      expect(after.find((n) => n.id === widget.id)?.widgetConfig).toEqual(widgetPayload.widgetConfig);
+
+      const settings = (await (await app.inject({ method: 'GET', url: '/api/settings' })).json()) as {
+        icons: { size: number };
+      };
+      expect(settings.icons.size).toBe(expectedSize);
+    } finally {
+      await app.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('导入时槽位被占用回退末尾、父文件夹缺失回退根级，子节点先于文件夹列出也能挂回', () => {
+    const { db, hlc } = createTestContext();
+    const ns = new NodeService(db, hlc, 'local');
+    ns.create({ id: 'exist', name: '现有', type: 'link', url: 'https://e.example', orderIndex: 0 });
+
+    const result = ns.importNodes([
+      { id: 'c1', name: '子', type: 'link', url: 'https://c.example', parentId: 'f1', orderIndex: 0 },
+      { id: 'f1', name: '夹', type: 'folder', orderIndex: 0 },
+      { id: 'x1', name: '占位', type: 'link', url: 'https://x.example', orderIndex: 0 },
+      { id: 'o1', name: '孤儿', type: 'link', url: 'https://o.example', parentId: 'missing' },
+    ]);
+    expect(result).toEqual({ imported: 4, skipped: 0, total: 4 });
+    // 子节点挂回先导入的文件夹（即使数组里文件夹排在后面）
+    expect(ns.get('f1')?.orderIndex).toBe(1);
+    expect(ns.get('c1')?.parentId).toBe('f1');
+    expect(ns.get('c1')?.orderIndex).toBe(0);
+    // 与现有节点冲突的槽位回退到末尾
+    expect(ns.get('x1')?.orderIndex).toBe(2);
+    // 父文件夹不存在时回退根级
+    expect(ns.get('o1')?.parentId).toBeNull();
+  });
+
   it('restore 复活软删除节点时清理墓碑', () => {
     const { db, hlc, sqlite } = createTestContext();
     const ns = new NodeService(db, hlc, 'local');

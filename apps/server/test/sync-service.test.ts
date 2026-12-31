@@ -354,6 +354,47 @@ describe('SyncService 同步主流程', () => {
     const bPending = ctx.sqlite.prepare("SELECT COUNT(*) AS n FROM op_queue WHERE owner_id = 'owner-b'").get() as { n: number };
     expect(bPending.n).toBe(1);
   });
+
+  it('快照推送与落库都保留小组件类型与配置', async () => {
+    const widgetConfig = { size: '4x2' as const, city: '厦门', latitude: 24.48, longitude: 118.08 };
+    const widgetNode: Node = {
+      ...node('w1', '天气', 100, 'owner-a'),
+      type: 'widget',
+      url: undefined,
+      widgetType: 'weather',
+      widgetConfig,
+    };
+
+    // 推送：本地 widget 行 → PUT 快照里带 widgetType / widgetConfig
+    const pushCtx = setup('owner-a');
+    enableWebDav(pushCtx, 'owner-a');
+    pushCtx.sqlite
+      .prepare(
+        `INSERT INTO nodes (id, owner_id, type, parent_id, order_index, name, widget_type, widget_config_json, hlc_p, hlc_c, hlc_id, created_at, deleted)
+         VALUES ('w1', 'owner-a', 'widget', NULL, 0, '天气', 'weather', ?, 100, 0, 'owner-a', 100, 0)`,
+      )
+      .run(JSON.stringify(widgetConfig));
+    const pushDav = mockDav({
+      get: [() => new Response(null, { status: 404 })],
+      put: [() => new Response(null, { status: 201, headers: { etag: '"new"' } })],
+    });
+    await pushCtx.service.sync();
+    const pushed = JSON.parse(pushDav.calls.find((c) => c.method === 'PUT')!.body!) as SyncSnapshot;
+    expect(pushed.nodes[0].widgetType).toBe('weather');
+    expect(pushed.nodes[0].widgetConfig).toEqual(widgetConfig);
+
+    // 拉取合并：远端 widget 节点落库后列仍完整
+    const pullCtx = setup('owner-a');
+    enableWebDav(pullCtx, 'owner-a');
+    mockDav({
+      get: [() => jsonRes(snapshot('dev-remote', [widgetNode]), 200, '"e1"')],
+      put: [() => new Response(null, { status: 201, headers: { etag: '"e2"' } })],
+    });
+    await pullCtx.service.sync();
+    const row = pullCtx.db.select().from(nodes).where(eq(nodes.id, 'w1')).get();
+    expect(row?.widgetType).toBe('weather');
+    expect(row?.widgetConfigJson ? JSON.parse(row.widgetConfigJson) : null).toEqual(widgetConfig);
+  });
 });
 
 describe('SyncService 自动同步', () => {
