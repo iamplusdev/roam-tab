@@ -11,6 +11,7 @@ import shieldsSvg from 'simple-icons/icons/shieldsdotio.svg?raw';
 import leetcodeSvg from 'simple-icons/icons/leetcode.svg?raw';
 import antdesignSvg from 'simple-icons/icons/antdesign.svg?raw';
 import { getSiteBrands, loadSiteBrands } from '../lib/site-brands';
+import { useIconRevision } from '../lib/icon-revision';
 
 /** 自定义图标背景（设置中心「图标背景」为自定义时传入；opacity 为 0 即透明） */
 export interface IconBackgroundOverride {
@@ -167,6 +168,9 @@ export const BuiltinIcon = memo(function BuiltinIcon({
   const [siteBrands, setSiteBrands] = useState<Record<string, BrandSpec> | null>(getSiteBrands);
   const key = iconName ?? '';
   const isCore = Object.prototype.hasOwnProperty.call(CORE_BRANDS, key);
+  // 上传 / 抓取图标：同一 ref 被重新写入（补齐缺失文件）时修订号变化，需要重试加载
+  const uploadRef = iconType === 'upload' ? iconRef : undefined;
+  const iconRevision = useIconRevision(uploadRef);
 
   // 只有用到网址导航品牌图标时才加载品牌 chunk；核心内置图标与无图标名的节点不触发额外请求
   const needsSiteBrands = key.length > 0 && !isCore && !siteBrands;
@@ -177,14 +181,14 @@ export const BuiltinIcon = memo(function BuiltinIcon({
     return () => { alive = false; };
   }, [needsSiteBrands]);
 
-  // 图标来源变化时重置失败状态，避免换图后仍显示降级图标
+  // 图标来源变化（或同一 ref 的文件被重新写入）时重置失败状态，避免换图后仍显示降级图标
   useEffect(() => {
     setFailed(false);
-  }, [iconType, iconUrl, iconRef, siteUrl]);
+  }, [iconType, iconUrl, iconRef, siteUrl, iconRevision]);
 
   const imgSrc =
-    iconType === 'upload' && iconRef
-      ? `${ICON_BASE}${encodeURIComponent(iconRef)}`
+    uploadRef
+      ? `${ICON_BASE}${encodeURIComponent(uploadRef)}${iconRevision > 0 ? `?v=${iconRevision}` : ''}`
       : iconType === 'favicon'
         ? iconUrl || faviconFromSite(siteUrl)
         : undefined;

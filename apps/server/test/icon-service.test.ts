@@ -110,6 +110,20 @@ describe('IconService', () => {
     rmSync(join(dir, stored.ref));
     expect(icons.read('owner-a', stored.ref)).toBeNull();
   });
+
+  it('元数据还在但磁盘文件丢失时，重新上传/抓取同内容会补写文件', () => {
+    const { icons, dir, sqlite } = setup();
+    const stored = icons.store('owner-a', PNG, 'image/png');
+    rmSync(join(dir, stored.ref));
+    expect(icons.read('owner-a', stored.ref)).toBeNull();
+
+    // 相同内容 hash 不变：ref 与之前一致，但必须把缺失的文件写回去
+    const again = icons.store('owner-a', PNG, 'image/png', 'fetch:site.example.com');
+    expect(again.ref).toBe(stored.ref);
+    expect(icons.read('owner-a', again.ref)?.body.equals(PNG)).toBe(true);
+    const count = (sqlite.prepare('SELECT COUNT(*) AS n FROM icon_files WHERE owner_id = ?').get('owner-a') as { n: number }).n;
+    expect(count).toBe(1);
+  });
 });
 
 function mockFetch(handler: (url: string, init?: RequestInit) => Response | Promise<Response>) {

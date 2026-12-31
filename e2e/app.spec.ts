@@ -884,6 +884,72 @@ test.describe('RoamTab 核心链路', () => {
     }
   });
 
+  test('图标补齐：抓取到与节点相同 ref 的图标后，弹窗预览与主界面即时更新无需刷新', async ({ page, request }) => {
+    // 合法格式但服务器上不存在的 ref：模拟导入备份后图标文件缺失（页面先降级为首字母）
+    const ref = `${'b'.repeat(64)}.png`;
+    const created = await request.post('/api/nodes', {
+      data: {
+        name: '补齐图标',
+        type: 'link',
+        url: 'https://restore-icon.example.com',
+        iconType: 'upload',
+        iconRef: ref,
+      },
+    });
+    expect(created.ok()).toBeTruthy();
+    const node = (await created.json()) as { id: string };
+
+    let available = false;
+    // 文件缺失时 404，补齐后返回真实图片
+    await page.route(`**/api-icons/${ref}*`, async (route) => {
+      if (!available) {
+        await route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"图标不存在"}' });
+        return;
+      }
+      await route.fulfill({ status: 200, contentType: 'image/png', body: TINY_PNG });
+    });
+    // 抓取接口返回与节点原有引用相同的 ref（内容相同、ref 不变的关键场景）
+    await page.route('**/api/icons/fetch', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ ref, mime: 'image/png', size: TINY_PNG.length, sourceUrl: 'https://restore-icon.example.com/favicon.ico' }),
+      });
+    });
+
+    try {
+      await page.goto('/');
+      const tile = page.locator(`[data-tile="${node.id}"]`);
+      await expect(tile).toBeVisible();
+      await expect(tile.locator('img')).toHaveCount(0);
+
+      await tile.click({ button: 'right' });
+      await page.getByRole('menuitem', { name: '编辑信息' }).click();
+      const dialog = page.getByRole('dialog', { name: '编辑图标' });
+      await expect(dialog).toBeVisible();
+      await expect(dialog.locator('img')).toHaveCount(0);
+
+      // 图标文件补齐后抓取：ref 没变，但预览应立即重新加载
+      available = true;
+      await dialog.getByRole('button', { name: '根据地址抓取图标' }).click();
+      await expect(dialog.getByText(/已抓取并保存图标/)).toBeVisible();
+      const previewImg = dialog.locator('img');
+      await expect(previewImg).toBeVisible();
+      expect(await previewImg.getAttribute('src')).toContain(`/api-icons/${ref}?v=1`);
+
+      // 保存后主界面图标同样即时更新，不需要刷新页面
+      await dialog.getByRole('button', { name: '保存', exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      const tileImg = tile.locator('img');
+      await expect(tileImg).toBeVisible();
+      expect(await tileImg.getAttribute('src')).toContain(`/api-icons/${ref}?v=1`);
+    } finally {
+      await page.unroute(`**/api-icons/${ref}*`);
+      await page.unroute('**/api/icons/fetch');
+      await request.delete(`/api/nodes/${node.id}`);
+    }
+  });
+
   test('编辑模式：右键进入，点击不打开，拖动调整位置，右上角 × 快速删除', async ({ page, request }) => {
     const mk = async (name: string, url: string) => {
       const res = await request.post('/api/nodes', { data: { name, type: 'link', url } });

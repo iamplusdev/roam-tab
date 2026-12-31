@@ -9,6 +9,7 @@ import type {
   NodeUrls,
 } from '@roamtab/shared';
 import type { CityResult, WeatherData } from './weather';
+import { bumpIconRevision } from './icon-revision';
 
 export interface ScanResult {
   ok: boolean;
@@ -268,11 +269,15 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(bundle),
     }),
-  uploadIcon: (input: { filename: string; mime: string; data: string }) =>
-    request<{ ref: string; mime: string; size: number }>('/icons', {
+  uploadIcon: async (input: { filename: string; mime: string; data: string }) => {
+    const result = await request<{ ref: string; mime: string; size: number }>('/icons', {
       method: 'POST',
       body: JSON.stringify(input),
-    }),
+    });
+    // 内容相同的图标 ref 不变，通知已渲染的同 ref 图标重新加载
+    bumpIconRevision(result.ref);
+    return result;
+  },
   getWeather: (lat: number, lon: number) =>
     request<WeatherData>(`/widgets/weather?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`),
   searchCities: (q: string) =>
@@ -287,11 +292,16 @@ export const api = {
       body: JSON.stringify(input),
     }),
   /** 按网址抓取站点图标，返回保存后的本地图标 ref */
-  fetchIcon: (url: string) =>
-    request<{ ref: string; mime: string; size: number; sourceUrl: string }>('/icons/fetch', {
+  fetchIcon: async (url: string) => {
+    const result = await request<{ ref: string; mime: string; size: number; sourceUrl: string }>('/icons/fetch', {
       method: 'POST',
       body: JSON.stringify({ url }),
-    }),
+    });
+    // 抓取到的图标与节点原先引用的 ref 相同（例如导入后缺失的图标文件被补齐）时，
+    // 也通知已渲染的图标重新加载，避免要刷新页面才显示
+    bumpIconRevision(result.ref);
+    return result;
+  },
   scanContainers: (refresh = false) =>
     request<ScanResult>(`/scan/containers${refresh ? '?refresh=1' : ''}`),
   pinDiscovery: (id: string, input: PinInput) =>

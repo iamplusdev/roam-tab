@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import type { DB } from '../db/index.js';
@@ -73,7 +73,7 @@ export class IconService {
       .get();
     if (!existing) {
       // 内容寻址文件可跨账号复用同一份磁盘文件，元数据各自持有
-      writeFileSync(resolve(this.dir, ref), buffer);
+      this.writeFile(ref, buffer);
       this.db.insert(iconFiles).values({
         ownerId,
         ref,
@@ -83,8 +83,17 @@ export class IconService {
         size: buffer.length,
         createdAt: Date.now(),
       }).run();
+    } else if (!existsSync(resolve(this.dir, ref))) {
+      // 元数据还在但磁盘文件丢失（数据目录被部分清理 / 恢复备份后补抓同内容图标）：
+      // 相同内容的 hash 不变，必须把文件补写回去，否则该 ref 永远 404
+      this.writeFile(ref, buffer);
     }
     return { ref, mime, size: buffer.length };
+  }
+
+  private writeFile(ref: string, buffer: Buffer): void {
+    mkdirSync(this.dir, { recursive: true });
+    writeFileSync(resolve(this.dir, ref), buffer);
   }
 
   /** 按 ref 读取图标内容（仅限所属工作区）；ref 为 `<sha256>.<ext>`，不接受路径分隔符 */

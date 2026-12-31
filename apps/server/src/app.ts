@@ -158,14 +158,14 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   }));
 
   // API 响应禁止浏览器 / WebView / 代理缓存：图标与设置修改保存后，任何后续刷新请求都必须拿到最新数据
-  // （上传的图标 / 壁纸文件按内容哈希寻址，保留各自的长期缓存头）
+  // （上传的图标 / 壁纸文件按内容哈希寻址，成功响应保留各自的长期缓存头；错误响应不能缓存，
+  //  否则文件补齐后浏览器仍沿用缓存的 404，图标签署为永久不可变却不生效）
   app.addHook('onSend', async (request, reply, payload) => {
     const url = request.url.split('?')[0];
-    if (
-      url.startsWith(`${basePath}/api/`) &&
-      !url.includes('/api-icons/') &&
-      !url.includes('/api-wallpapers/')
-    ) {
+    // 注意 /api-icons/、/api-wallpapers/ 不以 /api/ 开头，需单独判断
+    const isAsset =
+      url.startsWith(`${basePath}/api-icons/`) || url.startsWith(`${basePath}/api-wallpapers/`);
+    if (url.startsWith(`${basePath}/api/`) || (isAsset && reply.statusCode >= 400)) {
       reply.header('Cache-Control', 'no-store');
     }
     return payload;
